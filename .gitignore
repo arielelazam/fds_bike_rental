@@ -1,0 +1,149 @@
+# =====================================================================
+#  .gitignore — Python / Data Science (strict)
+#  Rule of thumb: code, configs and small, required deliverables go in;
+#  environments, raw data, caches and heavy binaries stay out.
+# =====================================================================
+
+# ---------- Virtual environments ----------
+.venv/
+venv/
+env/
+ENV/
+.env/
+.conda/
+conda-env/
+__pypackages__/
+
+# ---------- Secrets / local settings ----------
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+secrets.toml
+.streamlit/secrets.toml
+
+# ---------- Python byproducts ----------
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+*.egg
+*.egg-info/
+.eggs/
+build/
+dist/
+pip-wheel-metadata/
+*.spec
+
+# ---------- Testing / coverage / linters ----------
+.pytest_cache/
+.coverage
+.coverage.*
+htmlcov/
+coverage.xml
+.tox/
+.nox/
+.mypy_cache/
+.ruff_cache/
+.hypothesis/
+
+# ---------- Jupyter ----------
+.ipynb_checkpoints/
+*/.ipynb_checkpoints/*
+.virtual_documents/
+
+# ---------- Data (never commit datasets) ----------
+# hour.csv is downloaded by scripts/download_data.py — see README.
+data/**
+!data/**/
+!data/**/.gitkeep
+*.zip
+*.tar
+*.tar.gz
+*.gz
+*.7z
+*.rar
+
+# Large/binary tabular formats anywhere in the repo
+*.parquet
+*.feather
+*.arrow
+*.h5
+*.hdf5
+*.hdf
+*.xlsx
+*.xls
+*.sqlite
+*.db
+*.npy
+*.npz
+
+# ---------- Model weights / heavy binaries (anywhere) ----------
+*.pkl
+*.pickle
+*.joblib
+*.pt
+*.pth
+*.ckpt
+*.onnx
+*.safetensors
+*.bin
+*.model
+mlruns/
+wandb/
+lightning_logs/
+
+# ---------- Deliverables EXCEPTION (spec §8: must be in the repo) ----------
+# The graders need the frozen models and result files. They are small
+# (linear models + lookup tables, a few MB total), so we allow-list them.
+# If anything here grows beyond ~20 MB, stop and discuss with the team.
+!artifacts/
+!artifacts/**/
+!artifacts/*.csv
+!artifacts/*.json
+!artifacts/models/*.joblib
+!artifacts/models/*.json
+!artifacts/models/*.csv
+!artifacts/models/*.npz
+
+# ---------- Reports ----------
+# Figures are regenerated from code; only the final report PDF is committed.
+reports/figures/*
+!reports/figures/.gitkeep
+!reports/report.pdf
+
+# ---------- Media (screen recording is linked, not committed) ----------
+*.mp4
+*.mov
+*.avi
+*.mkv
+*.gif
+
+# ---------- Logs / temp ----------
+*.log
+logs/
+tmp/
+temp/
+*.tmp
+*.bak
+*.swp
+*~
+
+# ---------- OS ----------
+.DS_Store
+._*
+Thumbs.db
+ehthumbs.db
+desktop.ini
+$RECYCLE.BIN/
+
+# ---------- IDEs ----------
+.vscode/*
+!.vscode/settings.json
+!.vscode/extensions.json
+.idea/
+*.code-workspace
+
+# ---------- Claude Code (local, per-user) ----------
+.claude/settings.local.json

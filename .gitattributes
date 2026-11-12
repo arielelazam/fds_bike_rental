@@ -1,0 +1,18 @@
+# Normalize line endings so Windows / macOS / Linux partners don't produce
+# whole-file diffs. Files are stored with LF in the repo.
+* text=auto eol=lf
+
+# Windows scripts keep CRLF
+*.bat  text eol=crlf
+*.cmd  text eol=crlf
+*.ps1  text eol=crlf
+
+# Binary files: never diff or merge as text
+*.pdf     binary
+*.png     binary
+*.jpg     binary
+*.joblib  binary
+*.npz     binary
+
+# Notebooks: treat as text but don't try to auto-merge (resolve by hand)
+*.ipynb   text eol=lf merge=binary

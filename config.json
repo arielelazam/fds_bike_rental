@@ -1,0 +1,41 @@
+{
+  "data_path": "data/raw/hour.csv",
+  "output_dir": "artifacts",
+  "random_seed": 42,
+
+  "periods": {
+    "train":      {"start": "2011-01-01 00:00", "end": "2012-04-30 23:00"},
+    "validation": {"start": "2012-05-01 00:00", "end": "2012-07-31 23:00"},
+    "test":       {"start": "2012-08-01 00:00", "end": "2012-12-31 23:00"}
+  },
+
+  "target": "cnt",
+  "excluded_columns": ["instant", "casual", "registered"],
+
+  "calendar_features": {
+    "categorical": ["hour", "weekday", "month"],
+    "binary": ["holiday", "workingday"],
+    "weekday_convention": "Sunday=0 ... Saturday=6 (UCI convention)"
+  },
+
+  "history_features": {
+    "previous_hour_count":     {"column": "cnt",       "lag_hours": 1},
+    "previous_day_count":      {"column": "cnt",       "lag_hours": 24},
+    "previous_week_count":     {"column": "cnt",       "lag_hours": 168},
+    "previous_24_hour_mean":   {"column": "cnt",       "window_hours": 24, "require_complete": true},
+    "previous_hour_temp":      {"column": "temp",      "lag_hours": 1},
+    "previous_hour_hum":       {"column": "hum",       "lag_hours": 1},
+    "previous_hour_windspeed": {"column": "windspeed", "lag_hours": 1}
+  },
+
+  "hyperparameter_grids": {
+    "ridge":    {"alpha": [0.1, 1.0, 10.0, 100.0]},
+    "lasso":    {"alpha": [0.01, 0.1, 0.5, 1.0, 5.0, 10.0]},
+    "poisson":  {"alpha": [0.0001, 0.001, 0.01, 0.1]},
+    "bayesian": {"alpha": [0.01, 0.1, 1.0], "sigma2": "TODO: grid or estimate from training residuals"}
+  },
+
+  "interval_levels": [0.80, 0.95],
+  "tie_break_rule": "lowest validation MAE; ties broken by model order [baseline, ridge, lasso, poisson, bayesian] then smaller penalty",
+  "prediction_tolerance": 1e-6
+}
