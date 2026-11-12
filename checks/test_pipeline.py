@@ -151,6 +151,12 @@ def stand_in_toolkit(hourly: pd.DataFrame) -> te.Toolkit:
         mae=lambda y, p: float(np.mean(np.abs(np.asarray(y) - np.asarray(p)))),
         rmse=lambda y, p: float(np.sqrt(np.mean((np.asarray(y) - np.asarray(p)) ** 2))),
         poisson_nll=lambda y, mu: float(np.mean(-poisson.logpmf(np.asarray(y), np.asarray(mu)))),
+        interval_coverage=lambda y, lo, hi: float(np.mean((np.asarray(lo) <= np.asarray(y))
+                                                          & (np.asarray(y) <= np.asarray(hi)))),
+        mean_width=lambda lo, hi: float(np.mean(np.asarray(hi) - np.asarray(lo))),
+        residuals_by_hour=lambda y, yh, hours: (
+            pd.DataFrame({"hour": hours, "r": np.asarray(y) - np.asarray(yh)}).groupby("hour")["r"]
+            .agg(mean_signed_residual="mean", n="size").reset_index()),
     )
 
 
@@ -209,6 +215,63 @@ def test_prediction_rows_carry_outcome_and_consistent_errors(run, hourly):
     np.testing.assert_array_equal(pred["abs_error"].to_numpy(), np.abs(pred["signed_error"]).to_numpy())
     no_intervals = pred[pred["model"].isin(["baseline", "ridge", "lasso"])]
     assert no_intervals[["lower80", "upper80", "lower95", "upper95"]].isna().all().all()
+
+
+def test_coverage_file_matches_saved_endpoints(run, hourly):
+    """Recompute every coverage/width row from predictions.csv (inclusive bounds, saved endpoints)."""
+    cov = pd.read_csv(run["out"] / "metrics_coverage.csv", float_precision="round_trip")
+    assert list(cov.columns) == ["model", "level", "group_type", "group", "n", "coverage", "nominal", "mean_width"]
+    assert len(cov) == 2 * 2 * (1 + 24 + 2)                           # models x levels x groups
+    pred = pd.read_csv(run["out"] / "predictions.csv", parse_dates=["timestamp"], float_precision="round_trip")
+    for r in cov.itertuples():
+        g = pred[(pred["period"] == "test") & (pred["model"] == r.model)]
+        if r.group_type == "hour":
+            g = g[g["timestamp"].dt.hour == int(r.group)]
+        elif r.group_type == "workingday":
+            g = g[hourly.loc[g["timestamp"], "workingday"].to_numpy() == int(r.group)]
+        lo, hi = ("lower80", "upper80") if r.level == 0.8 else ("lower95", "upper95")
+        assert r.n == len(g)
+        assert r.coverage == pytest.approx(((g[lo] <= g["actual"]) & (g["actual"] <= g[hi])).mean(), rel=1e-12)
+        assert r.mean_width == pytest.approx((g[hi] - g[lo]).mean(), rel=1e-12)
+        assert r.nominal == r.level
+    overall = cov[cov["group_type"] == "all"].set_index(["model", "level"])["n"]
+    by_hour = cov[cov["group_type"] == "hour"].groupby(["model", "level"])["n"].sum()
+    assert overall.to_dict() == by_hour.to_dict()                    # hour groups partition the test hours
+
+
+def test_empty_coverage_group_is_unavailable_not_zero():
+    cal = pd.DataFrame({"hour": [8, 8, 9], "workingday": [1, 1, 1]})
+    frame = pd.DataFrame({"actual": [10.0, 20.0, 30.0], "lower80": [5.0, 25.0, 0.0], "upper80": [15.0, 30.0, 30.0],
+                          "lower95": [0.0, 0.0, 0.0], "upper95": [50.0, 50.0, 50.0]})
+    tk = stand_in_toolkit(synthetic_hourly())
+    cov = te.coverage_table({"poisson": frame, "bayesian": frame}, cal, tk)
+    empty = cov[(cov["group_type"] == "hour") & (cov["group"] == "3")]
+    assert (empty["n"] == 0).all() and empty["coverage"].isna().all() and empty["mean_width"].isna().all()
+    no_weekend = cov[(cov["group_type"] == "workingday") & (cov["group"] == "0")]
+    assert (no_weekend["n"] == 0).all() and no_weekend["coverage"].isna().all()
+    allrow = cov[(cov["model"] == "poisson") & (cov["level"] == 0.8) & (cov["group_type"] == "all")].iloc[0]
+    assert allrow["coverage"] == pytest.approx(2 / 3)                # 30 sits exactly on an upper bound
+
+
+def test_residuals_file_is_for_the_default_model_and_covers_24_hours(run):
+    res = pd.read_csv(run["out"] / "metrics_residuals_by_hour.csv", float_precision="round_trip")
+    assert list(res.columns) == ["model", "hour", "mean_residual", "n"]
+    assert list(res["hour"]) == list(range(24))
+    assert set(res["model"]) == {run["frozen"]["default_model"]}
+    pred = pd.read_csv(run["out"] / "predictions.csv", parse_dates=["timestamp"], float_precision="round_trip")
+    t = pred[(pred["period"] == "test") & (pred["model"] == run["frozen"]["default_model"])]
+    expected = (t["actual"] - t["point"]).groupby(t["timestamp"].dt.hour).agg(["mean", "size"]).reindex(range(24))
+    np.testing.assert_allclose(res["mean_residual"], expected["mean"], rtol=1e-12)
+    assert res["n"].sum() == len(t)
+
+
+def test_empty_residual_hour_gets_n_zero():
+    cal = pd.DataFrame({"hour": [0, 0, 5], "workingday": [1, 1, 1]})
+    frame = pd.DataFrame({"actual": [10.0, 12.0, 7.0], "point": [9.0, 15.0, 7.0]})
+    res = te.residuals_table(frame, cal, "ridge", stand_in_toolkit(synthetic_hourly()))
+    assert len(res) == 24 and res.loc[res["hour"] == 3, "n"].item() == 0
+    assert np.isnan(res.loc[res["hour"] == 3, "mean_residual"].item())
+    assert res.loc[res["hour"] == 0, "mean_residual"].item() == pytest.approx(-1.0)
 
 
 # ------------------------------------------------------------------ time rules
