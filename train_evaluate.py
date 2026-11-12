@@ -124,11 +124,12 @@ def require_frozen(frozen: dict) -> None:
 #   2. raw features for every observed hour (exact-timestamp history, built by features.py)
 #   3. Preprocessor.fit on TRAINING rows only; transform every row
 #   4. every candidate: fit on TRAINING rows, score MAE on VALIDATION rows -> validation_results.csv
-#   5. freeze_selection -> artifacts/config.json written to disk BEFORE anything touches test rows
-#   6. require_frozen, then replay validation + test with the selected models (outcome attached
+#   5. freeze_selection -> artifacts/config.json written to disk BEFORE anything touches test rows;
+#      save Preprocessor + selected models to models/, reload them, verify they reproduce memory
+#   6. require_frozen, then replay validation + test with the RELOADED models (outcome attached
 #      after predicting)                  -> predictions.csv, metrics.csv,
 #                                            metrics_coverage.csv, metrics_residuals_by_hour.csv
-# Still open: Lasso path / history experiment rows (4.4, 4.5), saving models (4.6).
+# Still open: Lasso path / history experiment rows (4.4, 4.5); readable model companions (4.6, after 3.x).
 
 PREDICTION_COLUMNS = (
     "timestamp", "period", "model", "raw_mean", "point", "actual", "signed_error", "abs_error",
@@ -149,6 +150,7 @@ class Toolkit:
     assign_period: Callable
     build_raw_features: Callable
     make_preprocessor: Callable          # make_preprocessor(use_history: bool) -> Preprocessor
+    load_preprocessor: Callable          # load_preprocessor(path) -> fitted Preprocessor
     model_classes: dict                  # model id -> class; constructed as cls(**params)
     mae: Callable
     rmse: Callable
@@ -168,6 +170,7 @@ def default_toolkit() -> Toolkit:
         load_hourly=data.load_hourly, audit=data.audit, assign_period=data.assign_period,
         build_raw_features=features.build_raw_features,
         make_preprocessor=lambda use_history=True: features.Preprocessor(use_history=use_history),
+        load_preprocessor=features.Preprocessor.load,
         model_classes={"baseline": models.SeasonalBaseline, "ridge": models.RidgeModel,
                        "lasso": models.LassoModel, "poisson": models.PoissonModel,
                        "bayesian": models.BayesianLinearRegression},
@@ -302,18 +305,98 @@ def run_pipeline(config: dict, out_dir: Path, tk: Toolkit | None = None) -> dict
     marked.to_csv(out_dir / "validation_results.csv", index=False)
     (out_dir / "config.json").write_text(json.dumps(frozen, indent=2), encoding="utf-8")
 
-    # 6. replay validation + test with the frozen choices
-    return _replay_and_score(frozen, out_dir, tk, fitted, fit_seconds, prep_seconds,
-                             X, y, calendar, targets, is_val, is_test)
+    # 5b. save the frozen objects, load them back, and continue ONLY with the reloaded copies,
+    #     so predictions.csv comes from exactly the files the dashboard loads (PDF p.2, p.23 §2)
+    chosen = {m: fitted[_key(m, frozen)] for m in MODEL_ORDER}
+    save_frozen_models(out_dir / MODELS_DIR, prep, chosen, frozen, _feature_names)
+    prep_r, models_r, _ = load_frozen_models(out_dir / MODELS_DIR, tk.load_preprocessor)
+    X_r, _ = prep_r.transform(raw)
+    verify_reload(X, X_r, chosen, models_r, calendar, float(frozen["prediction_tolerance"]))
+
+    # 6. replay validation + test with the reloaded frozen objects
+    return _replay_and_score(frozen, out_dir, tk, models_r, fit_seconds, prep_seconds,
+                             X_r, y, calendar, targets, is_val, is_test)
 
 
-def _replay_and_score(frozen, out_dir, tk, fitted, fit_seconds, prep_seconds,
+# ---- freezing to disk (task 4.6) ----
+#
+# Format decision: fitted objects are saved with joblib (exact float state, the standard for sklearn
+# estimators; versions are recorded in the manifest because a pickle is tied to library versions),
+# and a manifest.json lists every file, the selected params and the readable feature names.
+# Readable companions for the report and graders (baseline lookup table, Bayesian m and S, Lasso
+# coefficient path, histogram bins) are added once models.py exposes those attributes.
+
+MODELS_DIR = "models"
+PREPROCESSOR_FILE = "preprocessor.joblib"
+
+
+class ReloadMismatch(RuntimeError):
+    """A saved-and-reloaded object does not reproduce the in-memory result."""
+
+
+def _key(model: str, frozen: dict) -> tuple[str, str]:
+    return model, json.dumps(frozen["selected"][model], sort_keys=True)
+
+
+def save_frozen_models(models_dir: Path, prep, chosen: dict, frozen: dict, feature_names) -> dict:
+    import sys
+
+    import joblib
+    import sklearn
+
+    models_dir = Path(models_dir)
+    models_dir.mkdir(parents=True, exist_ok=True)
+    prep.save(models_dir / PREPROCESSOR_FILE)
+    entries = {}
+    for model in MODEL_ORDER:
+        fname = f"{model}.joblib"
+        joblib.dump(chosen[model], models_dir / fname)
+        entries[model] = {"file": fname, "class": type(chosen[model]).__name__, "params": frozen["selected"][model]}
+    manifest = {
+        "preprocessor": PREPROCESSOR_FILE,
+        "models": entries,
+        "default_model": frozen["default_model"],
+        "feature_names": list(feature_names),
+        "versions": {"python": sys.version.split()[0], "numpy": np.__version__, "pandas": pd.__version__,
+                     "scikit-learn": sklearn.__version__, "joblib": joblib.__version__},
+    }
+    (models_dir / "manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+    return manifest
+
+
+def load_frozen_models(models_dir: Path, load_preprocessor: Callable) -> tuple[object, dict, dict]:
+    """(preprocessor, {model id: fitted model}, manifest) exactly as the dashboard will load them."""
+    import joblib
+
+    models_dir = Path(models_dir)
+    manifest = json.loads((models_dir / "manifest.json").read_text(encoding="utf-8"))
+    prep = load_preprocessor(models_dir / manifest["preprocessor"])
+    loaded = {m: joblib.load(models_dir / e["file"]) for m, e in manifest["models"].items()}
+    return prep, loaded, manifest
+
+
+def verify_reload(X, X_reloaded, chosen: dict, reloaded: dict, calendar, tol: float) -> None:
+    """Fail the run if the reloaded preprocessor or any reloaded model differs from memory by > tol."""
+    if X.shape != X_reloaded.shape or np.max(np.abs(X - X_reloaded), initial=0.0) > tol:
+        raise ReloadMismatch("reloaded Preprocessor gives a different feature matrix")
+    for model in MODEL_ORDER:
+        a = chosen[model].predict(X, calendar=calendar)
+        b = reloaded[model].predict(X_reloaded, calendar=calendar)
+        for field in ("raw_mean", "point", *FORECAST_FIELDS):
+            va, vb = getattr(a, field), getattr(b, field)
+            if (va is None) != (vb is None):
+                raise ReloadMismatch(f"{model}.{field}: available before saving but not after (or vice versa)")
+            if va is not None and np.max(np.abs(np.asarray(va, float) - np.asarray(vb, float)), initial=0.0) > tol:
+                raise ReloadMismatch(f"reloaded {model} differs from the in-memory model in {field} by more than {tol}")
+
+
+def _replay_and_score(frozen, out_dir, tk, models, fit_seconds, prep_seconds,
                       X, y, calendar, targets, is_val, is_test) -> dict:
     require_frozen(frozen)
     frames, metric_rows, test_frames = [], [], {}
     for model in MODEL_ORDER:
-        key = (model, json.dumps(frozen["selected"][model], sort_keys=True))
-        est = fitted[key]
+        key = _key(model, frozen)
+        est = models[model]
         for name, mask in (("validation", is_val), ("test", is_test)):
             fc = est.predict(X[mask], calendar=calendar.loc[mask])   # inputs only; no outcome
             frames.append(_forecast_frame(fc, targets[mask], name, model, y[mask]))
