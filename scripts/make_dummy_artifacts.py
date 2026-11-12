@@ -1,6 +1,6 @@
 """Write PLACEHOLDER artifacts so the dashboard screens can be built before the pipeline exists.
 
-Owner: Ariel (C). Task 5.1 (PROJECT_PLAN.md).
+Owner: Ariel (C). Tasks 5.1 / 5.4 (PROJECT_PLAN.md).
 
     python scripts/make_dummy_artifacts.py            # -> artifacts_dummy/  (git-ignored)
     FDS_ARTIFACTS_DIR=artifacts_dummy streamlit run app.py
@@ -10,8 +10,9 @@ intervals/variances only have the right *shape* (Poisson ppf bounds, unclipped G
 bounds, var_total = var_noise + var_coef). The folder gets a DUMMY marker file and the
 app shows a red banner whenever it reads it. Never copy these files into artifacts/.
 
-predictions.csv follows the agreed schema (PROJECT_PLAN.md §2). metrics.csv is
-PROVISIONAL: its real columns are decided in task 4.7.
+All files follow the schemas in PROJECT_PLAN.md §2 and are internally consistent:
+metrics*.csv are computed from the dummy predictions.csv, and the selected rows of
+validation_results.csv carry the validation MAE of the dummy validation predictions.
 """
 from __future__ import annotations
 
@@ -29,6 +30,8 @@ PREDICTION_COLUMNS = (
     "timestamp", "period", "model", "raw_mean", "point", "actual", "signed_error", "abs_error",
     "lower80", "upper80", "lower95", "upper95", "var_noise", "var_coef", "var_total",
 )
+VALIDATION_COLUMNS = ("experiment", "model", "params", "val_mae", "n_hours", "selected", "n_nonzero_coef", "input_set")
+DUMMY_SIGMA2_BASE = 9000.0
 
 
 def load_hours(config: dict) -> pd.DataFrame:
@@ -83,7 +86,7 @@ def make_predictions(hours: pd.DataFrame, periods: dict, rng: np.random.Generato
                 out["lower80"], out["upper80"] = poisson.ppf(0.10, raw), poisson.ppf(0.90, raw)
                 out["lower95"], out["upper95"] = poisson.ppf(0.025, raw), poisson.ppf(0.975, raw)
             elif model == "bayesian":
-                var_noise = np.full(n, 95.0**2)
+                var_noise = np.full(n, DUMMY_SIGMA2_BASE)
                 var_coef = rng.uniform(5, 60, n)
                 var_total = var_noise + var_coef
                 sd = np.sqrt(var_total)
@@ -96,18 +99,103 @@ def make_predictions(hours: pd.DataFrame, periods: dict, rng: np.random.Generato
 
 
 def make_metrics(pred: pd.DataFrame, rng: np.random.Generator) -> pd.DataFrame:
+    """metrics.csv (PROJECT_PLAN.md §2): one row per model, test period, computed from predictions."""
     test = pred[pred["period"] == "test"]
     rows = []
-    for model, g in test.groupby("model", sort=False):
+    for model in MODEL_IDS:
+        g = test[test["model"] == model]
+        nll = float(-poisson.logpmf(g["actual"], g["raw_mean"]).mean()) if model == "poisson" else np.nan
         rows.append({
             "model": model,
             "period": "test",
-            "mae": g["abs_error"].mean(),
+            "mae": float(g["abs_error"].mean()),
             "rmse": float(np.sqrt((g["signed_error"] ** 2).mean())),
             "n_hours": len(g),
             "train_seconds": round(float(rng.uniform(0.01, 3.0)), 3),
+            "poisson_nll": nll,
         })
     return pd.DataFrame(rows)
+
+
+def make_coverage(pred: pd.DataFrame) -> pd.DataFrame:
+    """metrics_coverage.csv: inclusive-bound coverage and mean width by all / hour / workingday."""
+    test = pred[pred["period"] == "test"].copy()
+    ts = pd.to_datetime(test["timestamp"])
+    test["hour"] = ts.dt.hour
+    test["workingday"] = (ts.dt.dayofweek < 5).astype(int)  # dummy only: real files use the dataset column
+    rows = []
+    for model in ("poisson", "bayesian"):
+        g = test[test["model"] == model]
+        for level, (lo, hi) in ((0.8, ("lower80", "upper80")), (0.95, ("lower95", "upper95"))):
+            covered = (g[lo] <= g["actual"]) & (g["actual"] <= g[hi])
+            width = g[hi] - g[lo]
+            groups = [("all", "all", np.ones(len(g), bool))]
+            groups += [("hour", str(h), (g["hour"] == h).to_numpy()) for h in range(24)]
+            groups += [("workingday", str(w), (g["workingday"] == w).to_numpy()) for w in (0, 1)]
+            for group_type, group, mask in groups:
+                n = int(mask.sum())
+                rows.append({
+                    "model": model, "level": level, "group_type": group_type, "group": group, "n": n,
+                    "coverage": float(covered[mask].mean()) if n else np.nan,
+                    "nominal": level,
+                    "mean_width": float(width[mask].mean()) if n else np.nan,
+                })
+    return pd.DataFrame(rows)
+
+
+def make_residuals_by_hour(pred: pd.DataFrame, default_model: str) -> pd.DataFrame:
+    g = pred[(pred["period"] == "test") & (pred["model"] == default_model)]
+    hour = pd.to_datetime(g["timestamp"]).dt.hour
+    stats = g.groupby(hour)["signed_error"].agg(["mean", "size"]).reindex(range(24))
+    return pd.DataFrame({
+        "model": default_model, "hour": range(24),
+        "mean_residual": stats["mean"].to_numpy(), "n": stats["size"].fillna(0).astype(int).to_numpy(),
+    })
+
+
+def candidate_grid(config: dict) -> dict[str, list[dict]]:
+    grids = config["hyperparameter_grids"]
+    sigma2 = grids["bayesian"].get("sigma2")
+    multipliers = sigma2.get("multipliers", [1.0]) if isinstance(sigma2, dict) else [1.0]
+    return {
+        "baseline": [{}],
+        "ridge": [{"alpha": a} for a in grids["ridge"]["alpha"]],
+        "lasso": [{"alpha": a} for a in grids["lasso"]["alpha"]],
+        "poisson": [{"alpha": a} for a in grids["poisson"]["alpha"]],
+        "bayesian": [{"alpha": a, "sigma2": DUMMY_SIGMA2_BASE * m} for a in grids["bayesian"]["alpha"] for m in multipliers],
+    }
+
+
+def make_validation_results(pred: pd.DataFrame, config: dict, rng: np.random.Generator) -> tuple[pd.DataFrame, dict]:
+    """validation_results.csv (PROJECT_PLAN.md §2). The selected candidate of each model gets the
+    validation MAE of the dummy predictions; the others get a strictly larger MAE."""
+    val = pred[pred["period"] == "validation"]
+    n_val = int(val["timestamp"].nunique())
+    val_mae = val.groupby("model")["abs_error"].mean()
+    rows, selected = [], {}
+    for model, candidates in candidate_grid(config).items():
+        pick = int(rng.integers(len(candidates)))
+        selected[model] = candidates[pick]
+        for i, params in enumerate(candidates):
+            mae = val_mae[model] if i == pick else val_mae[model] + float(rng.uniform(0.5, 15.0))
+            rows.append({"experiment": "model_selection", "model": model, "params": json.dumps(params),
+                         "val_mae": mae, "n_hours": n_val, "selected": i == pick})
+    lasso_alphas = sorted(c["alpha"] for c in candidate_grid(config)["lasso"])
+    sel_lasso = {r["params"]: r["val_mae"] for r in rows if r["model"] == "lasso"}
+    for k, a in enumerate(lasso_alphas):
+        params = json.dumps({"alpha": a})
+        rows.append({"experiment": "lasso_path", "model": "lasso", "params": params, "val_mae": sel_lasso[params],
+                     "n_hours": n_val, "selected": selected["lasso"] == {"alpha": a},
+                     "n_nonzero_coef": max(2, 60 - 11 * k)})
+    for input_set, offset in (("calendar_only", 40.0), ("full", 0.0)):
+        alphas = [c["alpha"] for c in candidate_grid(config)["ridge"]]
+        pick = int(rng.integers(len(alphas)))
+        for i, a in enumerate(alphas):
+            mae = val_mae["ridge"] + offset + (0.0 if i == pick else float(rng.uniform(0.5, 10.0)))
+            rows.append({"experiment": "history", "model": "ridge", "params": json.dumps({"alpha": a}), "val_mae": mae,
+                         "n_hours": n_val, "selected": i == pick, "input_set": input_set})
+    df = pd.DataFrame(rows).reindex(columns=VALIDATION_COLUMNS)
+    return df, selected
 
 
 def main() -> None:
@@ -123,21 +211,31 @@ def main() -> None:
     rng = np.random.default_rng(config.get("random_seed", 42))
     hours = load_hours(config)
     pred = make_predictions(hours, config["periods"], rng)
-    metrics = make_metrics(pred, rng)
+    validation, selected = make_validation_results(pred, config, rng)
+
+    # Same rule as the real pipeline: choose on VALIDATION (selected candidates), never on test.
+    sel = validation[(validation["experiment"] == "model_selection") & validation["selected"]].set_index("model")["val_mae"]
+    default_model = min(MODEL_IDS, key=lambda m: (sel[m], MODEL_IDS.index(m)))
 
     args.out.mkdir(parents=True, exist_ok=True)
     (args.out / "models").mkdir(exist_ok=True)
     pred.to_csv(args.out / "predictions.csv", index=False)
-    metrics.to_csv(args.out / "metrics.csv", index=False)
-    # Same rule as the real pipeline: choose on VALIDATION, never on test.
-    val_mae = pred[pred["period"] == "validation"].groupby("model")["abs_error"].mean()
-    default_model = min(MODEL_IDS, key=lambda m: (val_mae[m], MODEL_IDS.index(m)))
-    frozen = {**config, "default_model": default_model, "dummy": True}
+    make_metrics(pred, rng).to_csv(args.out / "metrics.csv", index=False)
+    make_coverage(pred).to_csv(args.out / "metrics_coverage.csv", index=False)
+    make_residuals_by_hour(pred, default_model).to_csv(args.out / "metrics_residuals_by_hour.csv", index=False)
+    validation.to_csv(args.out / "validation_results.csv", index=False)
+    frozen = {
+        **config,
+        "selected": selected,
+        "default_model": default_model,
+        "training_time_definition": "DUMMY: random numbers. The real definition is decided in task 4.8.",
+        "dummy": True,
+    }
     (args.out / "config.json").write_text(json.dumps(frozen, indent=2), encoding="utf-8")
     (args.out / "DUMMY").write_text("Placeholder artifacts. Not model output.\n", encoding="utf-8")
 
     source = "hour.csv" if (ROOT / config["data_path"]).is_file() else "synthetic hours (hour.csv not found)"
-    print(f"Wrote {len(pred):,} prediction rows from {source} to {args.out}")
+    print(f"Wrote {len(pred):,} prediction rows from {source} to {args.out} (default model: {default_model})")
 
 
 if __name__ == "__main__":
