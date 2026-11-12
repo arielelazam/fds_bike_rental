@@ -16,8 +16,12 @@ from __future__ import annotations
 import argparse
 import json
 import math
+from dataclasses import dataclass
 from pathlib import Path
+from time import perf_counter
+from typing import Callable
 
+import numpy as np
 import pandas as pd
 
 # --------------------------------------------------------------------------- selection (task 4.3)
@@ -109,6 +113,182 @@ def require_frozen(frozen: dict) -> None:
         raise SelectionError("test replay requested before the default model was frozen")
 
 
+# --------------------------------------------------------------------------- pipeline (task 4.1 / 4.2)
+#
+# The pipeline reaches the other modules only through a Toolkit, so it can run end to end on simple
+# stand-ins in checks/test_pipeline.py before data.py / features.py / models.py / metrics.py are done.
+# `default_toolkit()` wires the real modules.
+#
+# Order of stages (and the rule each one protects):
+#   1. load + audit                       -> data_audit.csv
+#   2. raw features for every observed hour (exact-timestamp history, built by features.py)
+#   3. Preprocessor.fit on TRAINING rows only; transform every row
+#   4. every candidate: fit on TRAINING rows, score MAE on VALIDATION rows -> validation_results.csv
+#   5. freeze_selection -> artifacts/config.json written to disk BEFORE anything touches test rows
+#   6. require_frozen, then replay validation + test with the selected models (outcome attached
+#      after predicting)                  -> predictions.csv, metrics.csv
+# Still open: Lasso path / history experiment rows (4.4, 4.5), saving models (4.6),
+# metrics_coverage.csv / metrics_residuals_by_hour.csv (4.7).
+
+PREDICTION_COLUMNS = (
+    "timestamp", "period", "model", "raw_mean", "point", "actual", "signed_error", "abs_error",
+    "lower80", "upper80", "lower95", "upper95", "var_noise", "var_coef", "var_total",
+)
+FORECAST_FIELDS = ("lower80", "upper80", "lower95", "upper95", "var_noise", "var_coef", "var_total")
+TRAINING_TIME_DEFINITION = (
+    "seconds to fit the Preprocessor on training hours plus seconds to fit the selected configuration "
+    "on training hours (wall clock, perf_counter). Excludes data loading, feature construction, "
+    "the other candidates of the validation search and prediction."
+)
+
+
+@dataclass
+class Toolkit:
+    load_hourly: Callable
+    audit: Callable
+    assign_period: Callable
+    build_raw_features: Callable
+    make_preprocessor: Callable          # make_preprocessor(use_history: bool) -> Preprocessor
+    model_classes: dict                  # model id -> class; constructed as cls(**params)
+    mae: Callable
+    rmse: Callable
+    poisson_nll: Callable
+
+
+def default_toolkit() -> Toolkit:
+    import data
+    import features
+    import metrics
+    import models
+
+    return Toolkit(
+        load_hourly=data.load_hourly, audit=data.audit, assign_period=data.assign_period,
+        build_raw_features=features.build_raw_features,
+        make_preprocessor=lambda use_history=True: features.Preprocessor(use_history=use_history),
+        model_classes={"baseline": models.SeasonalBaseline, "ridge": models.RidgeModel,
+                       "lasso": models.LassoModel, "poisson": models.PoissonModel,
+                       "bayesian": models.BayesianLinearRegression},
+        mae=metrics.mae, rmse=metrics.rmse, poisson_nll=metrics.poisson_nll,
+    )
+
+
+def candidate_grid(config: dict, sigma2_base: float) -> dict[str, list[dict]]:
+    """All configurations tried on validation (config.json → hyperparameter_grids, decision 1)."""
+    grids = config["hyperparameter_grids"]
+    s2 = grids["bayesian"]["sigma2"]
+    return {
+        "baseline": [{}],
+        "ridge": [{"alpha": a} for a in grids["ridge"]["alpha"]],
+        "lasso": [{"alpha": a} for a in grids["lasso"]["alpha"]],
+        "poisson": [{"alpha": a} for a in grids["poisson"]["alpha"]],
+        "bayesian": [{"alpha": a, "sigma2": sigma2_base * m} for a in grids["bayesian"]["alpha"] for m in s2["multipliers"]],
+    }
+
+
+def estimate_sigma2_base(config: dict, tk: Toolkit, X_train, y_train, cal_train) -> float:
+    """Decision 1: variance of TRAINING residuals of a Ridge with the FIXED alpha from config
+    (not the validation-selected one), so the estimate uses training data only."""
+    ridge = tk.model_classes["ridge"](alpha=config["hyperparameter_grids"]["bayesian"]["sigma2"]["ridge_alpha"])
+    ridge.fit(X_train, y_train, calendar=cal_train)
+    resid = y_train - ridge.predict(X_train, calendar=cal_train).raw_mean
+    return float(np.var(resid))
+
+
+def _forecast_frame(fc, timestamps, period: str, model: str, actual: np.ndarray) -> pd.DataFrame:
+    """Rows in the predictions.csv schema. `actual` is attached only here, after predicting."""
+    out = pd.DataFrame({"timestamp": timestamps, "period": period, "model": model,
+                        "raw_mean": np.asarray(fc.raw_mean, float), "point": np.asarray(fc.point, float)})
+    out["actual"] = actual
+    out["signed_error"] = out["actual"] - out["point"]
+    out["abs_error"] = out["signed_error"].abs()
+    for f in FORECAST_FIELDS:
+        v = getattr(fc, f)
+        out[f] = np.nan if v is None else np.asarray(v, float)
+    return out[list(PREDICTION_COLUMNS)]
+
+
+def run_pipeline(config: dict, out_dir: Path, tk: Toolkit | None = None) -> dict:
+    """Run every stage and write the result files into out_dir. Returns the frozen config."""
+    tk = tk or default_toolkit()
+    out_dir = Path(out_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+
+    # 1. load + audit
+    hourly = tk.load_hourly(config["data_path"])
+    tk.audit(hourly, config["periods"]).to_csv(out_dir / "data_audit.csv", index=False)
+
+    # 2. raw features for every observed (target) hour
+    targets = pd.DatetimeIndex(hourly.index)
+    raw = tk.build_raw_features(hourly, targets)
+    period = pd.Series(np.asarray(tk.assign_period(targets, config["periods"])), index=targets)
+    y = hourly.loc[targets, config["target"]].to_numpy(dtype=float)
+    calendar = raw[["hour", "workingday"]]
+    is_train, is_val, is_test = ((period == p).to_numpy() for p in ("train", "validation", "test"))
+
+    # 3. preprocessing fitted on training rows only
+    t0 = perf_counter()
+    prep = tk.make_preprocessor(True).fit(raw.loc[is_train])
+    prep_seconds = perf_counter() - t0
+    X, _feature_names = prep.transform(raw)
+
+    def split(mask):
+        return X[mask], y[mask], calendar.loc[mask]
+
+    X_tr, y_tr, c_tr = split(is_train)
+    X_va, y_va, c_va = split(is_val)
+
+    # 4. validation search: every candidate fitted on training, scored on validation
+    grid = candidate_grid(config, estimate_sigma2_base(config, tk, X_tr, y_tr, c_tr))
+    rows, fitted, fit_seconds = [], {}, {}
+    for model, candidates in grid.items():
+        for params in candidates:
+            key = (model, json.dumps(params, sort_keys=True))
+            t0 = perf_counter()
+            est = tk.model_classes[model](**params).fit(X_tr, y_tr, calendar=c_tr)
+            fit_seconds[key] = perf_counter() - t0
+            fitted[key] = est
+            point = est.predict(X_va, calendar=c_va).point
+            rows.append({"experiment": "model_selection", "model": model, "params": key[1],
+                         "val_mae": float(tk.mae(y_va, point)), "n_hours": int(is_val.sum())})
+    validation_results = pd.DataFrame(rows)
+
+    # 5. freeze BEFORE any test row is used
+    frozen, marked = freeze_selection(config, validation_results)
+    frozen["training_time_definition"] = TRAINING_TIME_DEFINITION
+    marked.to_csv(out_dir / "validation_results.csv", index=False)
+    (out_dir / "config.json").write_text(json.dumps(frozen, indent=2), encoding="utf-8")
+
+    # 6. replay validation + test with the frozen choices
+    return _replay_and_score(frozen, out_dir, tk, fitted, fit_seconds, prep_seconds,
+                             X, y, calendar, targets, is_val, is_test)
+
+
+def _replay_and_score(frozen, out_dir, tk, fitted, fit_seconds, prep_seconds,
+                      X, y, calendar, targets, is_val, is_test) -> dict:
+    require_frozen(frozen)
+    frames, metric_rows = [], []
+    for model in MODEL_ORDER:
+        key = (model, json.dumps(frozen["selected"][model], sort_keys=True))
+        est = fitted[key]
+        for name, mask in (("validation", is_val), ("test", is_test)):
+            fc = est.predict(X[mask], calendar=calendar.loc[mask])   # inputs only; no outcome
+            frames.append(_forecast_frame(fc, targets[mask], name, model, y[mask]))
+        test = frames[-1]
+        metric_rows.append({
+            "model": model, "period": "test",
+            "mae": float(tk.mae(test["actual"], test["point"])),
+            "rmse": float(tk.rmse(test["actual"], test["point"])),
+            "n_hours": len(test),
+            "train_seconds": prep_seconds + fit_seconds[key],
+            "poisson_nll": float(tk.poisson_nll(test["actual"], test["raw_mean"])) if model == "poisson" else np.nan,
+        })
+    predictions = pd.concat(frames, ignore_index=True)
+    predictions["timestamp"] = pd.to_datetime(predictions["timestamp"]).dt.strftime("%Y-%m-%d %H:%M:%S")
+    predictions.to_csv(out_dir / "predictions.csv", index=False)
+    pd.DataFrame(metric_rows).to_csv(out_dir / "metrics.csv", index=False)
+    return frozen
+
+
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--config", default="config.json", type=Path)
@@ -118,15 +298,17 @@ def parse_args() -> argparse.Namespace:
 def main() -> None:
     args = parse_args()
     config = json.loads(args.config.read_text(encoding="utf-8"))
-    # 1. data.load_hourly + data.audit                      -> data_audit.csv
-    # 2. features.build_raw_features for every observed hour
-    # 3. Preprocessor.fit on train rows only, transform all
-    # 4. For each model family x grid: fit on train, score MAE on validation
-    # 5. Pick best per family, then default model (lowest val MAE, documented tie-break)
-    # 6. Lasso path + Ridge history experiment             -> validation_results.csv
-    # 7. Freeze & save models/preprocessor                 -> models/
-    # 8. Replay validation + test with frozen models       -> predictions.csv, metrics.csv
-    raise NotImplementedError(f"pipeline not implemented yet (config keys: {list(config)})")
+    out_dir = Path(config.get("output_dir", "artifacts"))
+    try:
+        frozen = run_pipeline(config, out_dir)
+    except NotImplementedError as exc:
+        tb = exc.__traceback__
+        while tb.tb_next:  # the innermost frame is the unimplemented function
+            tb = tb.tb_next
+        where = f"{Path(tb.tb_frame.f_code.co_filename).stem}.{tb.tb_frame.f_code.co_name}"
+        raise SystemExit(f"Pipeline blocked: {where} is not implemented yet. "
+                         "See PROJECT_PLAN.md tasks 1.1-1.3, 2.1-2.4 and 3.1-3.6.") from exc
+    print(f"Wrote results to {out_dir}/ (default model: {frozen['default_model']})")
 
 
 if __name__ == "__main__":
