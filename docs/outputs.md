@@ -125,6 +125,21 @@ broken down by period.
 
 ## `models/`
 
-*Format is set by task 4.6.* It will hold the fitted Preprocessor (medians, encoding, scaling and feature names),
-the five selected models, the baseline lookup table, the Bayesian posterior *(m, S)*, the Lasso coefficient path
-and the histogram bins and proportions.
+The frozen fitted objects, saved right after the validation-based choices and **before** the test replay.
+
+| File | Content |
+| --- | --- |
+| `manifest.json` | Lists every file below, plus each model's class and selected `params`, the `default_model`, the readable `feature_names` in column order (e.g. `hour=08`, `previous_day_count`), and the library `versions` used to save them |
+| `preprocessor.joblib` | Fitted Preprocessor: training medians, one-hot categories, means and standard deviations, feature order |
+| `baseline.joblib`, `ridge.joblib`, `lasso.joblib`, `poisson.joblib`, `bayesian.joblib` | The five selected fitted models |
+
+Why joblib: it stores the fitted state exactly, and it is the standard format for scikit-learn estimators.
+A joblib file depends on library versions, so `manifest.json` records them and `requirements.txt` pins them.
+
+How the files are checked: after saving, the pipeline loads them back and stops with `ReloadMismatch` if the
+reloaded Preprocessor or any reloaded model differs from the in-memory one by more than `prediction_tolerance`.
+The validation and test replay that writes `predictions.csv` then runs **with the reloaded copies**, so
+the saved predictions come from exactly the files the dashboard loads.
+
+*Still to come (after models.py, tasks 3.1–3.5):* readable companion files for the report and graders: the baseline
+lookup table, the Bayesian *m* and *S*, the Lasso coefficient path, and the histogram bins and proportions.

@@ -16,6 +16,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import joblib
 import numpy as np
 import pandas as pd
 import pytest
@@ -76,6 +77,13 @@ class StandInPreprocessor:
         X = np.column_stack([hour, raw["workingday"], (prev - self.mean) / self.std,
                              raw["previous_hour_count__missing"].astype(float)])
         return X, [f"hour={h:02d}" for h in range(24)] + ["workingday", "previous_hour_count", "flag"]
+
+    def save(self, path):
+        joblib.dump(self, path)
+
+    @classmethod
+    def load(cls, path):
+        return joblib.load(path)
 
 
 class StandInBaseline:
@@ -146,6 +154,7 @@ def stand_in_toolkit(hourly: pd.DataFrame) -> te.Toolkit:
         assign_period=assign_period,
         build_raw_features=build_raw_features,
         make_preprocessor=lambda use_history=True: StandInPreprocessor(use_history),
+        load_preprocessor=StandInPreprocessor.load,
         model_classes={"baseline": StandInBaseline, "ridge": StandInLinear, "lasso": StandInLasso,
                        "poisson": StandInPoisson, "bayesian": StandInBayesian},
         mae=lambda y, p: float(np.mean(np.abs(np.asarray(y) - np.asarray(p)))),
@@ -272,6 +281,62 @@ def test_empty_residual_hour_gets_n_zero():
     assert len(res) == 24 and res.loc[res["hour"] == 3, "n"].item() == 0
     assert np.isnan(res.loc[res["hour"] == 3, "mean_residual"].item())
     assert res.loc[res["hour"] == 0, "mean_residual"].item() == pytest.approx(-1.0)
+
+
+# ------------------------------------------------------------------ frozen objects on disk (task 4.6)
+
+
+def test_models_folder_holds_preprocessor_five_models_and_manifest(run):
+    d = run["out"] / "models"
+    manifest = json.loads((d / "manifest.json").read_text(encoding="utf-8"))
+    assert (d / manifest["preprocessor"]).is_file()
+    assert set(manifest["models"]) == set(te.MODEL_ORDER)
+    for model, entry in manifest["models"].items():
+        assert (d / entry["file"]).is_file()
+        assert entry["params"] == run["frozen"]["selected"][model]
+    assert manifest["default_model"] == run["frozen"]["default_model"]
+    assert manifest["feature_names"][:2] == ["hour=00", "hour=01"]           # readable names kept
+    assert {"numpy", "pandas", "scikit-learn", "joblib", "python"} <= set(manifest["versions"])
+
+
+def test_reloaded_objects_reproduce_predictions_csv(run, hourly):
+    """What the dashboard will do: load the files, rebuild inputs, predict -> same numbers as saved."""
+    prep, loaded, _ = te.load_frozen_models(run["out"] / "models", StandInPreprocessor.load)
+    pred = pd.read_csv(run["out"] / "predictions.csv", parse_dates=["timestamp"], float_precision="round_trip")
+    tol = CONFIG["prediction_tolerance"]
+    for model in te.MODEL_ORDER:
+        rows = pred[(pred["period"] == "test") & (pred["model"] == model)]
+        targets = pd.DatetimeIndex(rows["timestamp"])
+        raw = build_raw_features(hourly, targets)
+        X, _ = prep.transform(raw)
+        fc = loaded[model].predict(X, calendar=raw[["hour", "workingday"]])
+        assert np.max(np.abs(fc.point - rows["point"].to_numpy())) <= tol
+        assert np.max(np.abs(fc.raw_mean - rows["raw_mean"].to_numpy())) <= tol
+
+
+class LossyRidge(StandInLinear):
+    """Loses part of its state when pickled: the reload check must catch it."""
+
+    def __getstate__(self):
+        state = self.__dict__.copy()
+        if "m" in state:
+            m = Ridge(alpha=self.alpha).fit(np.zeros((2, 1)), [0.0, 1.0])   # a different, wrong model
+            state["m"] = m
+        return state
+
+    def predict(self, X, calendar=None):
+        if self.m.n_features_in_ != X.shape[1]:
+            mu = np.full(len(X), 0.5)
+            return Forecast(raw_mean=mu, point=mu)
+        return super().predict(X, calendar)
+
+
+def test_pipeline_stops_when_a_reloaded_model_differs(hourly, tmp_path):
+    tk = stand_in_toolkit(hourly)
+    tk.model_classes = {**tk.model_classes, "ridge": LossyRidge}
+    with pytest.raises(te.ReloadMismatch, match="ridge"):
+        te.run_pipeline(CONFIG, tmp_path, tk)
+    assert not (tmp_path / "predictions.csv").exists()                     # no results from a broken freeze
 
 
 # ------------------------------------------------------------------ time rules
