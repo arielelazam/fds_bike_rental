@@ -126,9 +126,9 @@ def require_frozen(frozen: dict) -> None:
 #   4. every candidate: fit on TRAINING rows, score MAE on VALIDATION rows -> validation_results.csv
 #   5. freeze_selection -> artifacts/config.json written to disk BEFORE anything touches test rows
 #   6. require_frozen, then replay validation + test with the selected models (outcome attached
-#      after predicting)                  -> predictions.csv, metrics.csv
-# Still open: Lasso path / history experiment rows (4.4, 4.5), saving models (4.6),
-# metrics_coverage.csv / metrics_residuals_by_hour.csv (4.7).
+#      after predicting)                  -> predictions.csv, metrics.csv,
+#                                            metrics_coverage.csv, metrics_residuals_by_hour.csv
+# Still open: Lasso path / history experiment rows (4.4, 4.5), saving models (4.6).
 
 PREDICTION_COLUMNS = (
     "timestamp", "period", "model", "raw_mean", "point", "actual", "signed_error", "abs_error",
@@ -153,6 +153,9 @@ class Toolkit:
     mae: Callable
     rmse: Callable
     poisson_nll: Callable
+    interval_coverage: Callable          # (y, lower, upper) -> share with lower <= y <= upper
+    mean_width: Callable                 # (lower, upper) -> mean(upper - lower)
+    residuals_by_hour: Callable          # (y, y_hat, hours) -> hour, mean_signed_residual, n
 
 
 def default_toolkit() -> Toolkit:
@@ -169,7 +172,48 @@ def default_toolkit() -> Toolkit:
                        "lasso": models.LassoModel, "poisson": models.PoissonModel,
                        "bayesian": models.BayesianLinearRegression},
         mae=metrics.mae, rmse=metrics.rmse, poisson_nll=metrics.poisson_nll,
+        interval_coverage=metrics.interval_coverage, mean_width=metrics.mean_width,
+        residuals_by_hour=metrics.residuals_by_hour,
     )
+
+
+# ---- companion summaries for screen 4 (task 4.7; PDF p.17 §2–3, p.21 §2) ----
+
+INTERVAL_MODELS = ("poisson", "bayesian")
+COVERAGE_LEVELS = ((0.8, "lower80", "upper80"), (0.95, "lower95", "upper95"))
+
+
+def coverage_table(test_frames: dict, cal_test: pd.DataFrame, tk: Toolkit) -> pd.DataFrame:
+    """metrics_coverage.csv: coverage (inclusive bounds) and mean width of the SAVED endpoints, overall,
+    by hour of day and by workingday. A group with no test hours gets n=0 and empty values."""
+    hour = cal_test["hour"].to_numpy()
+    workingday = cal_test["workingday"].to_numpy()
+    groups = [("all", "all", np.ones(len(cal_test), bool))]
+    groups += [("hour", str(h), hour == h) for h in range(24)]
+    groups += [("workingday", str(w), workingday == w) for w in (0, 1)]
+    rows = []
+    for model in INTERVAL_MODELS:
+        f = test_frames[model]
+        for level, lo, hi in COVERAGE_LEVELS:
+            for group_type, group, mask in groups:
+                n = int(mask.sum())
+                rows.append({
+                    "model": model, "level": level, "group_type": group_type, "group": group, "n": n,
+                    "coverage": float(tk.interval_coverage(f["actual"][mask], f[lo][mask], f[hi][mask])) if n else np.nan,
+                    "nominal": level,
+                    "mean_width": float(tk.mean_width(f[lo][mask], f[hi][mask])) if n else np.nan,
+                })
+    return pd.DataFrame(rows)
+
+
+def residuals_table(frame: pd.DataFrame, cal_test: pd.DataFrame, model: str, tk: Toolkit) -> pd.DataFrame:
+    """metrics_residuals_by_hour.csv: mean signed residual (actual - point) of the DEFAULT model on test,
+    for all 24 hours; an hour without test observations gets n=0 and an empty mean."""
+    r = tk.residuals_by_hour(frame["actual"].to_numpy(), frame["point"].to_numpy(), cal_test["hour"].to_numpy())
+    r = pd.DataFrame(r).set_index("hour").reindex(range(24))
+    return pd.DataFrame({"model": model, "hour": range(24),
+                         "mean_residual": r["mean_signed_residual"].to_numpy(dtype=float),
+                         "n": r["n"].fillna(0).astype(int).to_numpy()})
 
 
 def candidate_grid(config: dict, sigma2_base: float) -> dict[str, list[dict]]:
@@ -266,14 +310,14 @@ def run_pipeline(config: dict, out_dir: Path, tk: Toolkit | None = None) -> dict
 def _replay_and_score(frozen, out_dir, tk, fitted, fit_seconds, prep_seconds,
                       X, y, calendar, targets, is_val, is_test) -> dict:
     require_frozen(frozen)
-    frames, metric_rows = [], []
+    frames, metric_rows, test_frames = [], [], {}
     for model in MODEL_ORDER:
         key = (model, json.dumps(frozen["selected"][model], sort_keys=True))
         est = fitted[key]
         for name, mask in (("validation", is_val), ("test", is_test)):
             fc = est.predict(X[mask], calendar=calendar.loc[mask])   # inputs only; no outcome
             frames.append(_forecast_frame(fc, targets[mask], name, model, y[mask]))
-        test = frames[-1]
+        test = test_frames[model] = frames[-1]
         metric_rows.append({
             "model": model, "period": "test",
             "mae": float(tk.mae(test["actual"], test["point"])),
@@ -286,6 +330,12 @@ def _replay_and_score(frozen, out_dir, tk, fitted, fit_seconds, prep_seconds,
     predictions["timestamp"] = pd.to_datetime(predictions["timestamp"]).dt.strftime("%Y-%m-%d %H:%M:%S")
     predictions.to_csv(out_dir / "predictions.csv", index=False)
     pd.DataFrame(metric_rows).to_csv(out_dir / "metrics.csv", index=False)
+
+    cal_test = calendar.loc[is_test]
+    coverage_table(test_frames, cal_test, tk).to_csv(out_dir / "metrics_coverage.csv", index=False)
+    default = frozen["default_model"]  # PDF p.21: residual patterns of the validation-selected default
+    residuals_table(test_frames[default], cal_test, default, tk).to_csv(
+        out_dir / "metrics_residuals_by_hour.csv", index=False)
     return frozen
 
 
