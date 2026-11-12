@@ -1,0 +1,282 @@
+"""Offline pipeline skeleton (task 4.1, with the search of 4.2; PDF pp.5, 13, 22, 23 §2).
+
+The real data/features/models/metrics functions are still being written, so these checks run the
+pipeline end to end on small stand-ins that follow the same contracts. What they establish:
+  * every result file is written with the agreed schema (PROJECT_PLAN.md §2);
+  * the preprocessor and every candidate are fitted on TRAINING rows only;
+  * the frozen config is on disk before the test replay starts;
+  * changing test-period outcomes does not change any validation-based choice;
+  * prediction rows carry the recorded outcome and signed error = actual - point;
+  * the output loads in the dashboard without schema errors.
+
+Owner: Ariel (C)
+"""
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+import pytest
+from scipy.stats import poisson
+from sklearn.linear_model import Ridge
+from streamlit.testing.v1 import AppTest
+
+import train_evaluate as te
+from models import Forecast
+
+ROOT = Path(__file__).resolve().parent.parent
+CONFIG = json.loads((ROOT / "config.json").read_text(encoding="utf-8"))
+FIT_LOG: dict[str, list] = {"preprocessor": [], "models": []}
+
+
+# ------------------------------------------------------------------ stand-ins following the contracts
+
+
+def synthetic_hourly(seed: int = 0) -> pd.DataFrame:
+    rng = np.random.default_rng(seed)
+    ts = pd.date_range("2011-01-01", "2012-12-31 23:00", freq="h", name="timestamp")
+    ts = ts[rng.random(len(ts)) > 0.01]                       # ~1% missing hours, like hour.csv
+    hr = ts.hour.to_numpy()
+    workingday = (ts.dayofweek < 5).astype(int)
+    shape = 40 + 180 * np.exp(-((hr - 8) ** 2) / 4) * workingday + 220 * np.exp(-((hr - 17) ** 2) / 6)
+    return pd.DataFrame({"cnt": rng.poisson(shape), "hr": hr, "workingday": workingday}, index=ts)
+
+
+def assign_period(index, periods):
+    out = np.full(len(index), "outside", dtype=object)
+    for name, b in periods.items():
+        out[(index >= pd.Timestamp(b["start"])) & (index <= pd.Timestamp(b["end"]))] = name
+    return out
+
+
+def build_raw_features(hourly, targets):
+    """Calendar + one history feature by EXACT timestamp lookup (t - 1h), NaN when absent."""
+    prev = hourly["cnt"].reindex(targets - pd.Timedelta(hours=1)).to_numpy(dtype=float)
+    return pd.DataFrame({"hour": targets.hour, "workingday": hourly.loc[targets, "workingday"].to_numpy(),
+                         "previous_hour_count": prev, "previous_hour_count__missing": np.isnan(prev)},
+                        index=targets)
+
+
+class StandInPreprocessor:
+    def __init__(self, use_history=True):
+        self.use_history = use_history
+
+    def fit(self, train_raw):
+        FIT_LOG["preprocessor"].append(pd.DatetimeIndex(train_raw.index))
+        self.median = float(np.nanmedian(train_raw["previous_hour_count"]))
+        self.mean = float(np.nanmean(train_raw["previous_hour_count"]))
+        self.std = float(np.nanstd(train_raw["previous_hour_count"])) or 1.0
+        return self
+
+    def transform(self, raw):
+        hour = np.eye(24)[raw["hour"].to_numpy()]
+        prev = raw["previous_hour_count"].fillna(self.median).to_numpy()
+        X = np.column_stack([hour, raw["workingday"], (prev - self.mean) / self.std,
+                             raw["previous_hour_count__missing"].astype(float)])
+        return X, [f"hour={h:02d}" for h in range(24)] + ["workingday", "previous_hour_count", "flag"]
+
+
+class StandInBaseline:
+    def __init__(self):
+        pass
+
+    def fit(self, X, y, calendar=None):
+        FIT_LOG["models"].append(("baseline", len(y)))
+        df = calendar.assign(y=y)
+        self.table = df.groupby(["hour", "workingday"])["y"].mean()
+        self.overall = float(np.mean(y))
+        return self
+
+    def predict(self, X, calendar=None):
+        mu = self.table.reindex(pd.MultiIndex.from_frame(calendar[["hour", "workingday"]])).to_numpy()
+        mu = np.where(np.isnan(mu), self.overall, mu)
+        return Forecast(raw_mean=mu, point=mu)
+
+
+class StandInLinear:
+    kind = "ridge"
+
+    def __init__(self, alpha=1.0, sigma2=None):
+        self.alpha, self.sigma2 = alpha, sigma2
+
+    def fit(self, X, y, calendar=None):
+        FIT_LOG["models"].append((self.kind, len(y)))
+        self.m = Ridge(alpha=self.alpha).fit(X, y)
+        return self
+
+    def predict(self, X, calendar=None):
+        mu = self.m.predict(X)
+        return Forecast(raw_mean=mu, point=np.maximum(mu, 0.0))
+
+
+class StandInLasso(StandInLinear):
+    kind = "lasso"
+
+
+class StandInPoisson(StandInLinear):
+    kind = "poisson"
+
+    def predict(self, X, calendar=None):
+        mu = np.maximum(self.m.predict(X), 1.0)
+        return Forecast(raw_mean=mu, point=mu, lower80=poisson.ppf(0.1, mu), upper80=poisson.ppf(0.9, mu),
+                        lower95=poisson.ppf(0.025, mu), upper95=poisson.ppf(0.975, mu))
+
+
+class StandInBayesian(StandInLinear):
+    kind = "bayesian"
+
+    def predict(self, X, calendar=None):
+        mu = self.m.predict(X)
+        var_coef = np.full(len(mu), 4.0)
+        var_total = self.sigma2 + var_coef
+        sd = np.sqrt(var_total)
+        return Forecast(raw_mean=mu, point=np.maximum(mu, 0.0),
+                        lower80=mu - 1.28155 * sd, upper80=mu + 1.28155 * sd,
+                        lower95=mu - 1.95996 * sd, upper95=mu + 1.95996 * sd,
+                        var_noise=np.full(len(mu), self.sigma2), var_coef=var_coef, var_total=var_total)
+
+
+def stand_in_toolkit(hourly: pd.DataFrame) -> te.Toolkit:
+    return te.Toolkit(
+        load_hourly=lambda path: hourly.copy(),
+        audit=lambda h, periods: pd.Series(assign_period(h.index, periods)).value_counts().rename_axis("period")
+        .reset_index(name="observed"),
+        assign_period=assign_period,
+        build_raw_features=build_raw_features,
+        make_preprocessor=lambda use_history=True: StandInPreprocessor(use_history),
+        model_classes={"baseline": StandInBaseline, "ridge": StandInLinear, "lasso": StandInLasso,
+                       "poisson": StandInPoisson, "bayesian": StandInBayesian},
+        mae=lambda y, p: float(np.mean(np.abs(np.asarray(y) - np.asarray(p)))),
+        rmse=lambda y, p: float(np.sqrt(np.mean((np.asarray(y) - np.asarray(p)) ** 2))),
+        poisson_nll=lambda y, mu: float(np.mean(-poisson.logpmf(np.asarray(y), np.asarray(mu)))),
+    )
+
+
+@pytest.fixture(scope="module")
+def hourly() -> pd.DataFrame:
+    return synthetic_hourly()
+
+
+@pytest.fixture(scope="module")
+def run(hourly, tmp_path_factory):
+    """One full pipeline run shared by the read-only checks."""
+    FIT_LOG["preprocessor"].clear()
+    FIT_LOG["models"].clear()
+    out = tmp_path_factory.mktemp("artifacts")
+    frozen = te.run_pipeline(CONFIG, out, stand_in_toolkit(hourly))
+    return {"out": out, "frozen": frozen, "log": {k: list(v) for k, v in FIT_LOG.items()}}
+
+
+def train_mask(index) -> np.ndarray:
+    return assign_period(index, CONFIG["periods"]) == "train"
+
+
+# ------------------------------------------------------------------ files and schemas
+
+
+def test_every_result_file_is_written_with_the_agreed_schema(run):
+    out = run["out"]
+    for name in ("data_audit.csv", "validation_results.csv", "config.json", "predictions.csv", "metrics.csv"):
+        assert (out / name).is_file(), name
+    assert tuple(pd.read_csv(out / "predictions.csv").columns) == te.PREDICTION_COLUMNS
+    assert list(pd.read_csv(out / "metrics.csv").columns) == ["model", "period", "mae", "rmse", "n_hours",
+                                                             "train_seconds", "poisson_nll"]
+    frozen = json.loads((out / "config.json").read_text(encoding="utf-8"))
+    assert set(frozen["selected"]) == set(te.MODEL_ORDER)
+    assert frozen["default_model"] in te.MODEL_ORDER
+    assert frozen["training_time_definition"] == te.TRAINING_TIME_DEFINITION
+
+
+def test_validation_results_hold_every_candidate_of_the_grid(run):
+    vr = pd.read_csv(run["out"] / "validation_results.csv")
+    grid = te.candidate_grid(CONFIG, sigma2_base=1.0)
+    assert len(vr) == sum(len(c) for c in grid.values())
+    assert vr.groupby("model").size().to_dict() == {m: len(c) for m, c in grid.items()}
+    assert vr["selected"].sum() == len(te.MODEL_ORDER)
+    assert vr["n_hours"].nunique() == 1                               # same validation hours for all
+
+
+def test_prediction_rows_carry_outcome_and_consistent_errors(run, hourly):
+    pred = pd.read_csv(run["out"] / "predictions.csv", parse_dates=["timestamp"], float_precision="round_trip")
+    for period in ("validation", "test"):
+        stamps = {m: tuple(g["timestamp"]) for m, g in pred[pred["period"] == period].groupby("model")}
+        assert set(stamps) == set(te.MODEL_ORDER)
+        assert len(set(stamps.values())) == 1                           # every model, same hours
+    np.testing.assert_array_equal(pred["actual"].to_numpy(), hourly.loc[pred["timestamp"], "cnt"].to_numpy())
+    np.testing.assert_array_equal(pred["signed_error"].to_numpy(), (pred["actual"] - pred["point"]).to_numpy())
+    np.testing.assert_array_equal(pred["abs_error"].to_numpy(), np.abs(pred["signed_error"]).to_numpy())
+    no_intervals = pred[pred["model"].isin(["baseline", "ridge", "lasso"])]
+    assert no_intervals[["lower80", "upper80", "lower95", "upper95"]].isna().all().all()
+
+
+# ------------------------------------------------------------------ time rules
+
+
+def test_preprocessor_and_candidates_see_training_rows_only(run, hourly):
+    (fit_index,) = run["log"]["preprocessor"]
+    assert train_mask(fit_index).all()
+    n_train = int(train_mask(hourly.index).sum())
+    assert len(fit_index) == n_train
+    assert run["log"]["models"] and all(n == n_train for _, n in run["log"]["models"])
+
+
+def test_frozen_config_is_on_disk_before_test_replay(hourly, tmp_path, monkeypatch):
+    original = te._replay_and_score
+    seen = {}
+
+    def guarded(frozen, out_dir, *args, **kwargs):
+        on_disk = json.loads((Path(out_dir) / "config.json").read_text(encoding="utf-8"))
+        seen["default"] = on_disk.get("default_model")
+        seen["selected"] = on_disk.get("selected")
+        assert not (Path(out_dir) / "predictions.csv").exists()          # nothing about test written yet
+        return original(frozen, out_dir, *args, **kwargs)
+
+    monkeypatch.setattr(te, "_replay_and_score", guarded)
+    frozen = te.run_pipeline(CONFIG, tmp_path, stand_in_toolkit(hourly))
+    assert seen["default"] == frozen["default_model"] and seen["selected"] == frozen["selected"]
+
+
+def test_changing_test_outcomes_does_not_change_any_choice(run, hourly, tmp_path):
+    """PDF p.23 §2: test values cannot alter fitted settings or the validation-based default."""
+    tampered = hourly.copy()
+    is_test = assign_period(tampered.index, CONFIG["periods"]) == "test"
+    tampered.loc[is_test, "cnt"] = tampered.loc[is_test, "cnt"] * 3 + 500
+    frozen = te.run_pipeline(CONFIG, tmp_path, stand_in_toolkit(tampered))
+    assert frozen["selected"] == run["frozen"]["selected"]
+    assert frozen["default_model"] == run["frozen"]["default_model"]
+    a = pd.read_csv(run["out"] / "validation_results.csv", float_precision="round_trip")
+    b = pd.read_csv(tmp_path / "validation_results.csv", float_precision="round_trip")
+    pd.testing.assert_frame_equal(a, b, check_exact=True)
+
+
+# ------------------------------------------------------------------ integration with the dashboard
+
+
+def test_pipeline_output_loads_in_the_dashboard(run, monkeypatch):
+    monkeypatch.setenv("FDS_ARTIFACTS_DIR", str(run["out"]))
+    at = AppTest.from_file(str(ROOT / "app.py"), default_timeout=60)
+    at.run()
+    at.sidebar.radio[0].set_value("Compare models").run()
+    assert not at.exception, at.exception
+    assert not any("does not match" in e.value for e in at.error)
+    shown = next(d.value for d in at.dataframe if list(d.value.columns)[:2] == ["Model", "MAE"])
+    saved = pd.read_csv(run["out"] / "metrics.csv", float_precision="round_trip").set_index("model")
+    np.testing.assert_array_equal(shown["MAE"].to_numpy(), saved.loc[list(te.MODEL_ORDER), "mae"].to_numpy())
+
+
+def test_real_entry_point_reports_what_blocks_it(monkeypatch):
+    """Until data/features/models/metrics are implemented, `python train_evaluate.py` must stop with a
+    clear message, not a traceback in the middle of the run."""
+    import data
+
+    try:
+        data.load_hourly(ROOT / CONFIG["data_path"])
+    except NotImplementedError:
+        pass
+    else:
+        pytest.skip("data.load_hourly is implemented; the blocked-message check no longer applies")
+    monkeypatch.setattr("sys.argv", ["train_evaluate.py", "--config", str(ROOT / "config.json")])
+    with pytest.raises(SystemExit, match="Pipeline blocked"):
+        te.main()
