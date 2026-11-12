@@ -24,6 +24,7 @@ from scipy.stats import poisson
 from sklearn.linear_model import Ridge
 from streamlit.testing.v1 import AppTest
 
+import metrics
 import train_evaluate as te
 from models import Forecast
 
@@ -166,6 +167,9 @@ def stand_in_toolkit(hourly: pd.DataFrame) -> te.Toolkit:
         residuals_by_hour=lambda y, yh, hours: (
             pd.DataFrame({"hour": hours, "r": np.asarray(y) - np.asarray(yh)}).groupby("hour")["r"]
             .agg(mean_signed_residual="mean", n="size").reset_index()),
+        # metrics.py is implemented (3.6/1.6), so the histogram functions are the real ones
+        histogram_bins=metrics.histogram_bins, bin_proportions=metrics.bin_proportions,
+        total_variation=metrics.total_variation,
     )
 
 
@@ -281,6 +285,35 @@ def test_empty_residual_hour_gets_n_zero():
     assert len(res) == 24 and res.loc[res["hour"] == 3, "n"].item() == 0
     assert np.isnan(res.loc[res["hour"] == 3, "mean_residual"].item())
     assert res.loc[res["hour"] == 0, "mean_residual"].item() == pytest.approx(-1.0)
+
+
+# ------------------------------------------------------------------ count distribution (task 5.2, PDF p.20)
+
+
+def test_count_distribution_file_uses_training_bins_and_sums_to_one(run, hourly):
+    cd = pd.read_csv(run["out"] / "count_distribution.csv", float_precision="round_trip")
+    assert tuple(cd.columns) == te.COUNT_DISTRIBUTION_COLUMNS
+    periods = assign_period(hourly.index, CONFIG["periods"])
+    train, val = hourly["cnt"][periods == "train"], hourly["cnt"][periods == "validation"]
+    assert cd["train_count"].sum() == len(train) == cd["n_train"].iloc[0]
+    assert cd["validation_count"].sum() == len(val) == cd["n_validation"].iloc[0]
+    assert cd["train_proportion"].sum() == pytest.approx(1.0) and cd["validation_proportion"].sum() == pytest.approx(1.0)
+    assert cd["lower"].iloc[0] == 0 and np.isinf(cd["upper"].iloc[-1])            # starts at 0, ends in overflow
+    assert cd["upper"].iloc[-2] == pytest.approx(np.quantile(train, CONFIG["count_histogram"]["upper_quantile"]))
+    assert cd["tv"].nunique() == 1
+    assert cd["tv"].iloc[0] == pytest.approx(
+        metrics.total_variation(cd["train_proportion"], cd["validation_proportion"]), rel=1e-12)
+
+
+def test_count_distribution_bins_ignore_validation_and_test_values(hourly):
+    """Bins are fitted on training counts only: inflating later counts moves no edge."""
+    tk = stand_in_toolkit(hourly)
+    periods = assign_period(hourly.index, CONFIG["periods"])
+    train, val = hourly["cnt"][periods == "train"].to_numpy(), hourly["cnt"][periods == "validation"].to_numpy()
+    a = te.count_distribution_table(train, val, CONFIG, tk)
+    b = te.count_distribution_table(train, val * 5 + 1000, CONFIG, tk)
+    np.testing.assert_array_equal(a[["lower", "upper"]].to_numpy(), b[["lower", "upper"]].to_numpy())
+    assert b["validation_proportion"].iloc[-1] == 1.0                             # all pushed to overflow
 
 
 # ------------------------------------------------------------------ frozen objects on disk (task 4.6)

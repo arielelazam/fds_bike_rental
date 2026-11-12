@@ -121,7 +121,8 @@ def require_frozen(frozen: dict) -> None:
 #
 # Order of stages (and the rule each one protects):
 #   1. load + audit                       -> data_audit.csv
-#   2. raw features for every observed hour (exact-timestamp history, built by features.py)
+#   2. raw features for every observed hour (exact-timestamp history, built by features.py);
+#      count distribution, bins fitted on training counts -> count_distribution.csv
 #   3. Preprocessor.fit on TRAINING rows only; transform every row
 #   4. every candidate: fit on TRAINING rows, score MAE on VALIDATION rows -> validation_results.csv
 #   5. freeze_selection -> artifacts/config.json written to disk BEFORE anything touches test rows;
@@ -158,6 +159,9 @@ class Toolkit:
     interval_coverage: Callable          # (y, lower, upper) -> share with lower <= y <= upper
     mean_width: Callable                 # (lower, upper) -> mean(upper - lower)
     residuals_by_hour: Callable          # (y, y_hat, hours) -> hour, mean_signed_residual, n
+    histogram_bins: Callable             # (train_counts, n_bins, upper_quantile) -> edges (+inf last)
+    bin_proportions: Callable            # (counts, edges) -> (bin counts, proportions)
+    total_variation: Callable            # (p, q) -> TV
 
 
 def default_toolkit() -> Toolkit:
@@ -177,7 +181,32 @@ def default_toolkit() -> Toolkit:
         mae=metrics.mae, rmse=metrics.rmse, poisson_nll=metrics.poisson_nll,
         interval_coverage=metrics.interval_coverage, mean_width=metrics.mean_width,
         residuals_by_hour=metrics.residuals_by_hour,
+        histogram_bins=metrics.histogram_bins, bin_proportions=metrics.bin_proportions,
+        total_variation=metrics.total_variation,
     )
+
+
+# ---- count distribution for screen 1 (task 5.2; PDF p.20) ----
+
+COUNT_DISTRIBUTION_COLUMNS = ("bin", "label", "lower", "upper", "train_count", "train_proportion",
+                              "validation_count", "validation_proportion", "n_train", "n_validation", "tv")
+
+
+def count_distribution_table(train_counts, validation_counts, config: dict, tk: Toolkit) -> pd.DataFrame:
+    """Bins fitted on TRAINING counts only (decision 5), frozen, then applied to validation.
+    One row per bin; n_train, n_validation and tv repeat on every row so the file stands alone."""
+    h = config["count_histogram"]
+    edges = tk.histogram_bins(train_counts, h["n_bins"], h["upper_quantile"])
+    k_tr, p = tk.bin_proportions(train_counts, edges)
+    k_va, q = tk.bin_proportions(validation_counts, edges)
+    lower, upper = edges[:-1], edges[1:]
+    labels = [f"[{a:g}, {b:g})" if np.isfinite(b) else f"[{a:g}, inf) overflow" for a, b in zip(lower, upper)]
+    return pd.DataFrame({
+        "bin": np.arange(len(lower)), "label": labels, "lower": lower, "upper": upper,
+        "train_count": k_tr, "train_proportion": p, "validation_count": k_va, "validation_proportion": q,
+        "n_train": len(train_counts), "n_validation": len(validation_counts),
+        "tv": float(tk.total_variation(p, q)),
+    })[list(COUNT_DISTRIBUTION_COLUMNS)]
 
 
 # ---- companion summaries for screen 4 (task 4.7; PDF p.17 §2–3, p.21 §2) ----
@@ -271,6 +300,9 @@ def run_pipeline(config: dict, out_dir: Path, tk: Toolkit | None = None) -> dict
     y = hourly.loc[targets, config["target"]].to_numpy(dtype=float)
     calendar = raw[["hour", "workingday"]]
     is_train, is_val, is_test = ((period == p).to_numpy() for p in ("train", "validation", "test"))
+
+    # 2b. count distribution (screen 1): training-fitted bins applied to validation; no test rows
+    count_distribution_table(y[is_train], y[is_val], config, tk).to_csv(out_dir / "count_distribution.csv", index=False)
 
     # 3. preprocessing fitted on training rows only
     t0 = perf_counter()
