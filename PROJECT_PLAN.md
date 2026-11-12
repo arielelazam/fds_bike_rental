@@ -46,7 +46,7 @@
 | פונקציות מתמטיות טהורות: `bayesian_posterior`, `poisson_interval` וכו' | `models.py`, `metrics.py` | בדיקות |
 | הגדרות: תקופות, רשתות היפר-פרמטרים, כלל שוויון | `config.json` | כולם |
 
-**סכמת `predictions.csv`** (מוסכמת עכשיו, כדי ש-C יוכל לבנות את האפליקציה מול קובץ דמה):
+**סכמת `predictions.csv`** (מוסכמת עכשיו, כדי שאריאל יוכל לבנות את האפליקציה מול קובץ דמה):
 
 ```
 timestamp, period, model, raw_mean, point, actual, signed_error, abs_error,
@@ -54,6 +54,18 @@ lower80, upper80, lower95, upper95, var_noise, var_coef, var_total
 ```
 
 שדה לא זמין נשאר ריק. `signed_error = actual - point`.
+
+**שאר קובצי התוצאות** (הוצעו ב-5.4. אור ודורון מאשרים ב-review):
+
+| קובץ | עמודות | הערות |
+| --- | --- | --- |
+| `metrics.csv` | `model, period, mae, rmse, n_hours, train_seconds, poisson_nll` | שורה לכל מודל, `period=test`. `poisson_nll` ריק בכל מודל חוץ מ-poisson |
+| `metrics_coverage.csv` | `model, level, group_type, group, n, coverage, nominal, mean_width` | poisson ו-bayesian. `level` ∈ {0.8, 0.95}. `group_type` ∈ {`all`, `hour`, `workingday`}. בקבוצה ריקה `n=0` והשאר ריק (מוצג `Unavailable`) |
+| `metrics_residuals_by_hour.csv` | `model, hour, mean_residual, n` | מודל ברירת המחדל במבחן. 24 שורות, ושעה ריקה מקבלת `n=0` |
+| `validation_results.csv` | `experiment, model, params, val_mae, n_hours, selected, n_nonzero_coef, input_set` | `experiment` ∈ {`model_selection`, `lasso_path`, `history`}. `params` הוא JSON (למשל `{"alpha": 1.0}`). `n_nonzero_coef` רק ב-`lasso_path`, ו-`input_set` ∈ {`calendar_only`, `full`} רק ב-`history` |
+| `artifacts/config.json` (קפוא) | הקלט, ועוד `selected: {model: params}`, `default_model`, `training_time_definition` | |
+
+האפליקציה **לא מחשבת מדדים**. היא מציגה את מה שבקבצים, והבדיקות מוודאות ש-`metrics.csv` תואם ל-`predictions.csv`.
 
 > שינוי בחוזה מחייב PR נפרד עם אישור של **שני** האחרים.
 
