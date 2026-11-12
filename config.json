@@ -32,10 +32,39 @@
     "ridge":    {"alpha": [0.1, 1.0, 10.0, 100.0]},
     "lasso":    {"alpha": [0.01, 0.1, 0.5, 1.0, 5.0, 10.0]},
     "poisson":  {"alpha": [0.0001, 0.001, 0.01, 0.1]},
-    "bayesian": {"alpha": [0.01, 0.1, 1.0], "sigma2": "TODO: grid or estimate from training residuals"}
+    "bayesian": {
+      "alpha": [0.001, 0.01, 0.1, 1.0],
+      "sigma2": {
+        "method": "ridge_train_residual_variance",
+        "ridge_alpha": 1.0,
+        "multipliers": [0.5, 1.0, 2.0],
+        "note": "base = variance of training residuals of a Ridge fitted on training hours with the FIXED alpha above (not the validation-selected one), so the estimate uses training data only; candidates = base * multipliers"
+      }
+    }
   },
 
   "interval_levels": [0.80, 0.95],
-  "tie_break_rule": "lowest validation MAE; ties broken by model order [baseline, ridge, lasso, poisson, bayesian] then smaller penalty",
-  "prediction_tolerance": 1e-6
+  "tie_break_rule": "lowest validation MAE; ties broken by model order [baseline, ridge, lasso, poisson, bayesian], then smaller penalty (bayesian: smaller alpha, then smaller sigma2)",
+  "prediction_tolerance": 1e-6,
+
+  "preprocessing": {
+    "zero_std_rule": "if a numeric column has training std == 0, use std = 1 (centre only, no division)",
+    "unknown_category_rule": "OneHotEncoder(handle_unknown='ignore'): a category unseen in training gets all-zero one-hot columns"
+  },
+
+  "count_histogram": {
+    "n_bins": 20,
+    "upper_quantile": 0.99,
+    "rule": "edges fitted on training cnt only: 20 equal-width bins from 0 to the training 99th percentile, left-closed [a, b), plus one overflow bin [p99, +inf); every count lands in exactly one bin"
+  },
+
+  "data_quality": {
+    "duplicate_rule": "keep the first occurrence of a timestamp in file order; drop the rest and record count + reason in data_audit.csv",
+    "invalid_target_rule": "drop rows whose cnt is missing, negative or non-integer; record count + reason in data_audit.csv",
+    "missing_hours_rule": "never create target rows for missing hours; they are excluded from scoring"
+  },
+
+  "lasso_zero_tolerance": 1e-10,
+
+  "frozen_config_path": "artifacts/config.json"
 }

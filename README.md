@@ -103,7 +103,7 @@ In VS Code, select the interpreter with `Ctrl+Shift+P` → *Python: Select Inter
 │   ├── models/            #   frozen models, preprocessor, Bayesian m and S, ...
 │   └── *.csv, config.json #   predictions, metrics, validation_results, data_audit
 ├── data/raw/              # hour.csv (downloaded, git-ignored)
-├── notebooks/             # EDA (one owner per notebook: NN-<initial>-topic.ipynb)
+├── notebooks/             # EDA (one owner per notebook: NN-<name>-topic.ipynb)
 ├── reports/               # report.pdf + figures/
 ├── scripts/               # helper scripts (data download)
 ├── docs/SPEC.md           # project specification
@@ -118,7 +118,7 @@ The module files sit at the repo root (not in `src/`) because the spec requires 
 
 ## Contributing (short version)
 
-1. Never push to `main`. Create a branch: `<initial>/<task-id>-<topic>`, e.g. `a/2.2-history-lookup`.
+1. Never push to `main`. Create a branch: `<name>/<task-id>-<topic>` (`or`, `doron`, `ariel`), e.g. `or/2.2-history-lookup`.
 2. Before starting work each day, run `git pull --rebase origin main`.
 3. Commit messages look like `[2.2] Add exact-timestamp lookup for lag features`.
 4. Before opening a PR, run `python -m pytest checks`. Get one review, preferably from whoever consumes your code.
