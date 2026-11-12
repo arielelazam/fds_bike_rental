@@ -64,7 +64,7 @@ TABLE_FILES = {
 # (Compare models) check per section instead, so one missing file does not hide the rest.
 PAGE_REQUIREMENTS = {
     "Data overview": ("data_audit",),
-    "Forecast one hour": ("predictions", "models"),
+    "Forecast one hour": ("predictions",),  # models are checked by the forecast provider
     "Compare models": (),
     "Inspect model behaviour": ("predictions", "validation_results"),
 }
@@ -228,11 +228,178 @@ def page_data_overview(art: Artifacts) -> None:
     under_construction("Data overview")
 
 
+# ---- Forecast one hour (task 5.3; PDF pp.2, 12 §3, 14 §2, 15) ------------------------------
+#
+# The screen talks to ONE function, `forecast_one_hour`, which hides where the forecast comes from:
+#   * saved model + preprocessing, inputs built at runtime   -> the real path (task 5.3.5, after 2.4/4.6)
+#   * a DUMMY artifacts folder                               -> read the placeholder row from predictions.csv
+# The file path is refused for any folder without the DUMMY marker, so the submitted app can never
+# show a forecast that was read from a file instead of computed by the loaded model (PDF p.2).
+# The recorded outcome is read by a separate function (`recorded_count`) and only after Reveal.
+
+INTERVAL_MODELS = ("poisson", "bayesian")
+OUTCOME_COLUMNS = ("actual", "signed_error", "abs_error")
+
+
+@dataclass
+class HourForecast:
+    model: str
+    timestamp: pd.Timestamp
+    raw_mean: float
+    point: float
+    lower80: float | None = None
+    upper80: float | None = None
+    lower95: float | None = None
+    upper95: float | None = None
+    var_noise: float | None = None
+    var_coef: float | None = None
+    var_total: float | None = None
+    source: str = ""
+
+
+def _opt(value) -> float | None:
+    return None if pd.isna(value) else float(value)
+
+
+def forecast_from_placeholder_file(pred: pd.DataFrame, model: str, t: pd.Timestamp) -> HourForecast | None:
+    """DUMMY-only provider. Outcome columns are dropped first, so the recorded count cannot reach
+    the forecast even by accident (checked in checks/test_forecast_screen.py)."""
+    rows = pred.drop(columns=list(OUTCOME_COLUMNS))
+    rows = rows[(rows["period"] == "test") & (rows["model"] == model) & (rows["timestamp"] == t)]
+    if rows.empty:
+        return None
+    r = rows.iloc[0]
+    return HourForecast(
+        model=model, timestamp=t, raw_mean=float(r["raw_mean"]), point=float(r["point"]),
+        lower80=_opt(r["lower80"]), upper80=_opt(r["upper80"]), lower95=_opt(r["lower95"]), upper95=_opt(r["upper95"]),
+        var_noise=_opt(r["var_noise"]), var_coef=_opt(r["var_coef"]), var_total=_opt(r["var_total"]),
+        source="DUMMY predictions.csv (placeholder until saved models exist)",
+    )
+
+
+def forecast_one_hour(art: Artifacts, model: str, t: pd.Timestamp) -> tuple[HourForecast | None, str | None]:
+    """Return (forecast, None) or (None, message). Never returns a made-up number."""
+    if art.is_dummy:
+        fc = forecast_from_placeholder_file(art.tables["predictions"], model, t)
+        return (fc, None) if fc else (None, f"No placeholder forecast for {MODEL_LABELS[model]} at {t:%Y-%m-%d %H:%M}.")
+    if not art.models_available:
+        return None, ("Saved models were not found in `models/`, so no forecast can be computed. "
+                      "Run `python train_evaluate.py --config config.json` (task 4.6).")
+    return None, "Runtime forecasting from the saved models is not wired yet (task 5.3.5, after 2.4 and 4.6)."
+
+
+def recorded_count(art: Artifacts, t: pd.Timestamp) -> int | None:
+    """The outcome, read only when the analyst presses Reveal."""
+    pred = art.tables["predictions"]
+    hit = pred.loc[(pred["period"] == "test") & (pred["timestamp"] == t), "actual"]
+    return None if hit.empty else int(hit.iloc[0])
+
+
+def observed_test_hours(pred: pd.DataFrame) -> pd.DatetimeIndex:
+    return pd.DatetimeIndex(sorted(pred.loc[pred["period"] == "test", "timestamp"].unique()))
+
+
+def _reset_forecast_state(selection) -> None:
+    st.session_state["fc_selection"] = selection
+    st.session_state["fc_result"] = None
+    st.session_state["fc_revealed"] = False
+
+
 def page_forecast(art: Artifacts) -> None:
     st.caption(period_label(art.config, "test"))
     if not require(art, PAGE_REQUIREMENTS["Forecast one hour"]):
         return
-    under_construction("Forecast one hour")
+    hours = observed_test_hours(art.tables["predictions"])
+    if hours.empty:
+        st.warning("`predictions.csv` has no test-period hours.")
+        return
+    default_model = art.config.get("default_model") if art.config_is_frozen else None
+
+    # -- 5.3.1 selectors: only RECORDED test hours can be chosen ------------------------------
+    example = pd.Timestamp("2012-08-01 08:00")  # PDF p.15 worked replay
+    start_t = example if example in hours else hours[0]
+    c1, c2, c3 = st.columns([1, 1, 1.4])
+    day = c1.date_input("Test date", value=start_t.date(), min_value=hours[0].date(),
+                        max_value=hours[-1].date(), key="fc_day")
+    on_day = hours[hours.normalize() == pd.Timestamp(day)]
+    if on_day.empty:
+        st.warning(f"No recorded hours on {day}. Pick another date.")
+        return
+    default_hour = start_t.hour if start_t.normalize() == pd.Timestamp(day) else on_day[0].hour
+    hour = c2.selectbox("Hour", list(on_day.hour), format_func=lambda h: f"{h:02d}:00–{h:02d}:59",
+                        index=list(on_day.hour).index(default_hour) if default_hour in on_day.hour else 0, key="fc_hour")
+    model = c3.selectbox("Model", MODEL_IDS, format_func=MODEL_LABELS.get, key="fc_model",
+                         index=MODEL_IDS.index(default_model) if default_model in MODEL_IDS else 0)
+    missing = sorted(set(range(24)) - set(on_day.hour))
+    if missing:
+        st.caption("Not selectable on this date (no record, so nothing to forecast or score): "
+                   + ", ".join(f"{h:02d}:00" for h in missing))
+
+    t = pd.Timestamp(day) + pd.Timedelta(hours=int(hour))
+    selection = (t, model)
+    if st.session_state.get("fc_selection") != selection:  # any change clears forecast AND reveal
+        _reset_forecast_state(selection)
+
+    b1, b2, _ = st.columns([1, 1, 3])
+    if b1.button("Forecast", type="primary", key="fc_go"):
+        fc, message = forecast_one_hour(art, model, t)
+        st.session_state["fc_result"] = fc
+        st.session_state["fc_message"] = message
+        st.session_state["fc_revealed"] = False
+    fc: HourForecast | None = st.session_state.get("fc_result")
+    if b2.button("Reveal actual count", key="fc_reveal", disabled=fc is None):
+        st.session_state["fc_revealed"] = True
+
+    if fc is None:
+        if st.session_state.get("fc_message") and st.session_state.get("fc_selection") == selection:
+            st.warning(st.session_state["fc_message"])
+        return
+
+    # -- 5.3.2 the forecast ----------------------------------------------------------------
+    settings = format_params(json.dumps(art.config.get("selected", {}).get(model, {})))
+    st.markdown(f"**{MODEL_LABELS[model]}** · setting: `{settings}` · target hour "
+                f"**{t:%Y-%m-%d %H:%M}–{t:%H}:59** ({t:%A}) · {period_label(art.config, 'test')}")
+    m1, m2 = st.columns(2)
+    m1.metric("Point forecast (rentals in this hour)", f"{fc.point:.2f}")
+    m2.metric("Raw model mean", f"{fc.raw_mean:.4f}",
+              help="Unclipped mean. Ridge, Lasso and Bayesian point forecasts are max(0, raw mean).")
+    if fc.raw_mean < 0:
+        st.caption("The raw mean is negative, so the point forecast is clipped to 0. Intervals use the raw mean.")
+
+    if model in INTERVAL_MODELS:
+        st.dataframe(
+            pd.DataFrame({"Nominal level": ["80%", "95%"], "Lower": [fc.lower80, fc.lower95],
+                          "Upper": [fc.upper80, fc.upper95]}),
+            hide_index=True, key="fc_intervals", column_config={"Lower": NUM2, "Upper": NUM2},
+        )
+        kind = ("Poisson(μ) quantiles, μ treated as fixed" if model == "poisson"
+                else "Gaussian μ* ± z·√v*; negative endpoints are kept, not truncated")
+        st.caption(f"Central prediction intervals: {kind}.")
+    else:
+        st.info("Prediction intervals: **Unavailable**. This model has no predictive distribution.")
+
+    if model == "bayesian":
+        v1, v2, v3 = st.columns(3)
+        v1.metric("Observation-noise variance σ²", f"{fc.var_noise:.2f}")
+        v2.metric("Coefficient-uncertainty variance φᵀSφ", f"{fc.var_coef:.2f}")
+        v3.metric("Total predictive variance v*", f"{fc.var_total:.2f}")
+
+    st.markdown("**Inputs used**")
+    st.info("The Inputs used table (value, source time, missing flag, training-median replacement) arrives with "
+            "task 5.3.4, once `features.build_raw_features` (2.2–2.4) exists.")
+    st.caption(f"Forecast source: {fc.source}")
+
+    # -- 5.3.3 reveal -----------------------------------------------------------------------
+    if st.session_state.get("fc_revealed"):
+        actual = recorded_count(art, t)
+        if actual is None:
+            st.warning("No recorded count for this hour.")
+            return
+        st.markdown("**Revealed outcome**")
+        r1, r2, r3 = st.columns(3)
+        r1.metric("Recorded count", f"{actual:,}")
+        r2.metric("Signed error (actual − forecast)", f"{actual - fc.point:+.2f}")
+        r3.metric("Absolute error", f"{abs(actual - fc.point):.2f}")
 
 
 # ---- Compare models (task 5.4; PDF pp.13 §4, 16 §3, 17 §1) -------------------------------
