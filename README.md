@@ -138,3 +138,4 @@ https://doi.org/10.24432/C5W894
 - Report: `reports/report.pdf` _(TBD)_
 - Screen recording: _(link TBD)_
 - AI usage log: [ai_log.md](ai_log.md)
+- Output files (columns, units, meaning of empty cells): [docs/outputs.md](docs/outputs.md)
