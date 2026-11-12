@@ -147,3 +147,6 @@ $RECYCLE.BIN/
 
 # ---------- Claude Code (local, per-user) ----------
 .claude/settings.local.json
+
+# Placeholder artifacts from scripts/make_dummy_artifacts.py (task 5.1). Never commit.
+artifacts_dummy/
