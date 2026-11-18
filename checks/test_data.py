@@ -42,7 +42,7 @@ def test_duplicate_keeps_first_occurrence_in_file_order():
     df = data.clean_hourly(raw_frame([0, 1, 1, 2], [5, 111, 222, 7]))
     assert len(df) == 3
     assert df.loc[pd.Timestamp("2011-01-01 01:00"), "cnt"] == 111
-    reasons = df.attrs["dropped"]["reason"].tolist()
+    reasons = data.dropped_rows(df)["reason"].tolist()
     assert reasons == [data.REASON_DUPLICATE]
 
 
@@ -50,13 +50,13 @@ def test_duplicate_keeps_first_occurrence_in_file_order():
 def test_invalid_target_rows_are_dropped(bad):
     df = data.clean_hourly(raw_frame([0, 1, 2], [5, bad, 7]))
     assert pd.Timestamp("2011-01-01 01:00") not in df.index
-    assert df.attrs["dropped"]["reason"].tolist() == [data.REASON_INVALID]
+    assert data.dropped_rows(df)["reason"].tolist() == [data.REASON_INVALID]
 
 
 def test_invalid_row_does_not_shadow_a_valid_duplicate():
     df = data.clean_hourly(raw_frame([0, 1, 1], [5, -3, 9]))
     assert df.loc[pd.Timestamp("2011-01-01 01:00"), "cnt"] == 9
-    assert df.attrs["dropped"]["reason"].tolist() == [data.REASON_INVALID]
+    assert data.dropped_rows(df)["reason"].tolist() == [data.REASON_INVALID]
 
 
 def test_missing_hours_are_not_invented():
@@ -86,6 +86,15 @@ def test_audit_counts_by_period():
                              "duplicate_rows", "excluded_rows"]].tolist() == [10, 8, 2, 1, 1]
     assert data.REASON_INVALID in table.loc["test", "exclusion_reasons"]
     assert table.loc["train", "exclusion_reasons"] == ""
+
+
+def test_dropped_rows_survive_copies_and_serialize_to_json():
+    """attrs travel with derived frames, and pyarrow/Streamlit serialize them as JSON."""
+    import json
+
+    df = data.clean_hourly(raw_frame([0, 1, 1], [5, 6, 7]))
+    json.dumps(df.head(2).reset_index().attrs)               # must not raise
+    assert data.dropped_rows(df.copy())["timestamp"].tolist() == [pd.Timestamp("2011-01-01 01:00")]
 
 
 def test_real_hour_csv():

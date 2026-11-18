@@ -8,8 +8,10 @@ Contract (other modules rely on this — change only via PR + team approval):
           unique (duplicates resolved by the documented rule in `audit`).
         * columns: everything in hour.csv EXCEPT instant / casual / registered.
         * NO rows are invented for missing hours (never fill cnt with 0).
-        * df.attrs["dropped"]: DataFrame (timestamp, reason) of every row removed while
-          loading, so `audit` can count duplicates and excluded rows after the fact.
+        * df.attrs["dropped"]: list of ["YYYY-MM-DD HH:MM", reason] for every row removed while
+          loading, so `audit` can count duplicates and excluded rows after the fact. Kept as plain
+          JSON-serializable lists because pandas copies attrs onto every derived frame and pyarrow
+          (Streamlit tables) serializes them. Read it with `dropped_rows(df)`.
 
 Cleaning rules (config.json -> data_quality):
     * invalid target: cnt missing, negative or non-integer -> row dropped
@@ -29,6 +31,7 @@ TARGET = "cnt"
 REASON_INVALID = "invalid target (cnt missing, negative or non-integer)"
 REASON_DUPLICATE = "duplicate timestamp (kept first occurrence in file order)"
 OUTSIDE = "outside"
+TIME_FORMAT = "%Y-%m-%d %H:%M"
 
 
 def load_hourly(path: str | Path) -> pd.DataFrame:
@@ -45,17 +48,24 @@ def clean_hourly(raw: pd.DataFrame) -> pd.DataFrame:
 
     cnt = pd.to_numeric(df[TARGET], errors="coerce")
     invalid = cnt.isna() | (cnt < 0) | (cnt != np.floor(cnt))
-    dropped = [pd.DataFrame({"timestamp": df.index[invalid.to_numpy()], "reason": REASON_INVALID})]
+    dropped = [[ts, REASON_INVALID] for ts in df.index[invalid.to_numpy()].strftime(TIME_FORMAT)]
     df = df.loc[~invalid.to_numpy()].copy()
     df[TARGET] = cnt[~invalid].astype("int64").to_numpy()
 
     duplicate = df.index.duplicated(keep="first")
-    dropped.append(pd.DataFrame({"timestamp": df.index[duplicate], "reason": REASON_DUPLICATE}))
+    dropped += [[ts, REASON_DUPLICATE] for ts in df.index[duplicate].strftime(TIME_FORMAT)]
     df = df.loc[~duplicate]
 
     df = df.drop(columns=[c for c in EXCLUDED_COLUMNS if c in df.columns]).sort_index(kind="stable")
-    df.attrs["dropped"] = pd.concat(dropped, ignore_index=True)
+    df.attrs["dropped"] = dropped
     return df
+
+
+def dropped_rows(hourly: pd.DataFrame) -> pd.DataFrame:
+    """The rows `load_hourly` removed, as a (timestamp, reason) frame (empty if none)."""
+    pairs = hourly.attrs.get("dropped", [])
+    return pd.DataFrame({"timestamp": pd.to_datetime([ts for ts, _ in pairs]),
+                         "reason": [reason for _, reason in pairs]})
 
 
 def expected_hours(start: pd.Timestamp, end: pd.Timestamp) -> pd.DatetimeIndex:
@@ -83,7 +93,7 @@ def audit(raw: pd.DataFrame, periods: dict) -> pd.DataFrame:
     `raw` is the output of `load_hourly` (its attrs["dropped"] carries the removed rows).
     One row per period plus an "all" row spanning the earliest start to the latest end.
     """
-    dropped = raw.attrs.get("dropped", pd.DataFrame(columns=["timestamp", "reason"]))
+    dropped = dropped_rows(raw)
     dropped_ts = pd.DatetimeIndex(dropped["timestamp"])
     windows = dict(periods)
     windows["all"] = {"start": min(pd.Timestamp(p["start"]) for p in periods.values()),
