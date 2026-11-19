@@ -161,13 +161,32 @@ class BayesianLinearRegression:
 def bayesian_posterior(Phi: np.ndarray, y: np.ndarray, alpha: float, sigma2: float):
     """Return (m, S). A = alpha*I + Phi^T Phi / sigma2; solve A m = Phi^T y / sigma2
     and A S = I with np.linalg.solve — no explicit inverse."""
-    raise NotImplementedError
+    Phi = np.asarray(Phi, dtype=float)
+    y = np.asarray(y, dtype=float).ravel()
+    if Phi.ndim != 2 or Phi.shape[0] != y.shape[0]:
+        raise ValueError(f"Phi must be (n, d) with n = len(y); got {Phi.shape} and {y.shape}")
+    if not (alpha > 0 and sigma2 > 0):
+        raise ValueError(f"alpha and sigma2 must be > 0; got alpha={alpha}, sigma2={sigma2}")
+    d = Phi.shape[1]
+    A = alpha * np.eye(d) + (Phi.T @ Phi) / sigma2
+    m = np.linalg.solve(A, (Phi.T @ y) / sigma2)
+    S = np.linalg.solve(A, np.eye(d))
+    S = (S + S.T) / 2.0          # A is symmetric, so S is too; remove rounding asymmetry
+    return m, S
 
 
 def bayesian_predictive(phi: np.ndarray, m: np.ndarray, S: np.ndarray, sigma2: float):
     """Return (mu_star, var_coef, var_total) with var_coef = phi^T S phi,
     var_total = sigma2 + var_coef. phi may be 1-D (one row) or 2-D (rows)."""
-    raise NotImplementedError
+    phi = np.asarray(phi, dtype=float)
+    m = np.asarray(m, dtype=float)
+    S = np.asarray(S, dtype=float)
+    if phi.shape[-1] != m.shape[0] or S.shape != (m.shape[0], m.shape[0]):
+        raise ValueError(f"shapes do not match: phi {phi.shape}, m {m.shape}, S {S.shape}")
+    mu_star = phi @ m
+    var_coef = np.einsum("...i,ij,...j->...", phi, S, phi)   # row-wise phi^T S phi
+    var_total = sigma2 + var_coef
+    return mu_star, var_coef, var_total
 
 
 def poisson_interval(mu: np.ndarray, level: float):
@@ -184,4 +203,11 @@ def poisson_interval(mu: np.ndarray, level: float):
 
 def gaussian_interval(mu: np.ndarray, var_total: np.ndarray, level: float):
     """mu ± z * sqrt(var_total), z = 1.28155 (80%) / 1.95996 (95%). No clipping."""
-    raise NotImplementedError
+    from scipy.stats import norm
+
+    if not 0 < level < 1:
+        raise ValueError(f"level must be in (0, 1); got {level}")
+    z = norm.ppf((1 + level) / 2)            # 0.80 -> 1.281552, 0.95 -> 1.959964
+    mu = np.asarray(mu, dtype=float)
+    half = z * np.sqrt(np.asarray(var_total, dtype=float))
+    return mu - half, mu + half              # negative lower bounds are kept as they are
