@@ -254,9 +254,23 @@ def _forecast_frame(fc, timestamps, period: str, model: str, actual: np.ndarray)
     return out[list(PREDICTION_COLUMNS)]
 
 
+class PipelineBlocked(RuntimeError):
+    """A module the pipeline needs is still a stub."""
+
+
+def require_models(tk: Toolkit) -> None:
+    """Stop before any work if a model class has no fit/predict yet. Without this, an empty stub class
+    fails deep inside the search with a TypeError instead of a NotImplementedError."""
+    stubs = [f"{cls.__module__}.{cls.__name__}" for cls in tk.model_classes.values()
+             if not (callable(getattr(cls, "fit", None)) and callable(getattr(cls, "predict", None)))]
+    if stubs:
+        raise PipelineBlocked(f"{', '.join(stubs)} {'has' if len(stubs) == 1 else 'have'} no fit/predict yet")
+
+
 def run_pipeline(config: dict, out_dir: Path, tk: Toolkit | None = None) -> dict:
     """Run every stage and write the result files into out_dir. Returns the frozen config."""
     tk = tk or default_toolkit()
+    require_models(tk)
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
 
@@ -434,6 +448,8 @@ def main() -> None:
     out_dir = Path(config.get("output_dir", "artifacts"))
     try:
         frozen = run_pipeline(config, out_dir)
+    except PipelineBlocked as exc:
+        raise SystemExit(f"Pipeline blocked: {exc}. See PROJECT_PLAN.md tasks 3.1-3.5.") from exc
     except NotImplementedError as exc:
         tb = exc.__traceback__
         while tb.tb_next:  # the innermost frame is the unimplemented function
