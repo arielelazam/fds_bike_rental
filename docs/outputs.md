@@ -119,9 +119,23 @@ it to disk **before** any test-period score is computed.
 
 ## `data_audit.csv`
 
-*Columns are set by task 1.3 (`data.audit`), so this section will be completed there.* Required content
-(PDF p.4, p.22): observed, expected and missing hour counts, plus duplicate and excluded-row counts with reasons,
-broken down by period.
+Written by `data.audit` (task 1.3). One row per period (`train`, `validation`, `test`) plus `all`, which spans
+the earliest period start to the latest period end (PDF p.4, p.22).
+
+| Column | Meaning |
+| --- | --- |
+| `period` | `train`, `validation`, `test` or `all` |
+| `start`, `end` | Period bounds from `config.json`, inclusive, `YYYY-MM-DD HH:MM` |
+| `expected_hours` | Hours in a continuous hourly calendar from `start` to `end` |
+| `observed_hours` | Hours that have a valid row after cleaning |
+| `missing_hours` | `expected_hours - observed_hours`: hours with no valid row. No row is ever created for them, and they are never scored |
+| `duplicate_rows` | Extra rows dropped because their timestamp was already seen (the first occurrence in file order is kept) |
+| `excluded_rows` | Rows dropped because `cnt` was missing, negative or non-integer |
+| `exclusion_reasons` | `reason: count` for every dropped row in the period, separated by `;`. Empty when nothing was dropped |
+
+Rows are cleaned in this order: invalid target first, then duplicates, so a valid row is never dropped in favour of
+an invalid duplicate. In the UCI file every count except `missing_hours` is 0 (165 missing hours: 125 train,
+0 validation, 40 test); the duplicate and invalid-target rules are exercised by `checks/test_data.py`.
 
 ## `models/`
 
