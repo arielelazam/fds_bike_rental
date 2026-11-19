@@ -12,13 +12,15 @@ Team rules:
 | # | Category | Author | Task | Rejected/corrected? | Status |
 |---|----------|--------|------|---------------------|--------|
 | 1 | Design | Or | 2.2 history lookup (suggested) | | open |
-| 2 | Design | Doron | 3.5 Bayesian configuration (suggested) | | open |
+| 2 | Design | Doron | to be chosen by Doron (3.5 was implemented by Ariel; e.g. 5.5 screen 4 design) | | open |
 | 3 | Implementation | Ariel | 5.4 Compare models screen | No | ✅ |
-| 4 | Implementation | Doron | 3.4 posterior / predictive (suggested) | | open |
+| 4 | Implementation | Doron | to be chosen by Doron (3.4 was implemented by Or; e.g. a 5.5 panel) | | open |
 | 5 | Checking | Or | 2.6 / 6.1 leakage and missing-hour checks (suggested) | | open |
 | 6 | Debugging | Ariel | 5.4 download-equals-display check | **Yes, corrected** | ✅ |
+| 8 | Checking | Ariel | Decision 1: how the Bayesian noise variance σ² is chosen | **Yes, rejected** | ✅ |
 
-> Still needed: **at least one more rejected/corrected record** among entries 1, 2, 4 and 5.
+> Rejected/corrected requirement: entry 8 (a recommendation the human rejected after checking it against the
+> PDF) and entry 6 (AI code corrected after a failing check).
 
 ---
 
@@ -44,7 +46,6 @@ Team rules:
   downloaded CSV all come from one helper, `displayed_forecast_rows`, so the three cannot drift apart.
 - **Decision:** Accepted as the implementation of 5.4. The two requirements stated in the prompt became executable tests,
   not just review points.
-  *Ariel's review notes:* _to fill after reviewing PR #52_
 - **Code reference:** `app.py` (`validation_selection_summary`, `test_score_summary`, `displayed_forecast_rows`,
   `page_compare`), `checks/test_compare_models.py`; commit `190e4a0`, PR #52.
 - **Verification run:** `python -m pytest checks/test_compare_models.py` → **11 passed, 1 skipped** (the skipped check
@@ -81,6 +82,58 @@ Team rules:
 - **Verification run:** re-ran `python -m pytest checks/test_compare_models.py` → 11 passed (previously 2 failed).
   Full suite `python -m pytest checks` → 15 passed, 8 skipped, and the 4 failures that were already expected
   (they wait for tasks 3.x and 3.6).
+
+---
+
+### Entry 8 — Checking — rejecting a recommendation to keep under-covering Bayesian intervals
+
+- **Author:** Ariel
+- **Date:** 2026-11-19
+- **Task:** Review the first end-to-end run on the real data before committing results. The Bayesian intervals covered
+  61.5% (80% nominal) and 74.6% (95% nominal) of test hours. Under decision 1 at the time, σ² was chosen by validation
+  MAE among base × {0.5, 1, 2}, and the smallest candidate (0.5×) had won.
+- **Context:** the AI explained the cause (MAE depends on α and σ² mostly through α·σ², so it pushes σ² to the smallest
+  candidate), but then recommended keeping the procedure:
+  > אני ממליץ להשאיר את זה ולכתוב על זה בפרק 3 ובפרק 4. זה תואם את ה-SPEC ("לבחור לפי MAE בוולידציה"), וניתוח כן של מגבלה כזו שווה יותר בדוח מתיקון שקט.
+
+  *Translation:* "I recommend keeping it and writing about it in chapters 3 and 4. It complies with the SPEC ('choose
+  by validation MAE'), and an honest analysis of such a limitation is worth more in the report than a silent fix."
+- **Prompt sent:**
+  > לגבי ההחלטות, לא הבנתי למה אתה ממליץ להשאיר על 61.5%, זה תואם את דרישות המטלה?
+
+  *Translation:* "About the decisions: I didn't understand why you recommend keeping 61.5%. Does that meet the
+  assignment's requirements?" Follow-up after its answer:
+  > השינוי יגרום לכך שנעמוד בדרישות המטלה?
+
+  *Translation:* "Will the change make us meet the assignment's requirements?"
+- **AI response (excerpt):**
+  > לא. ההמלצה שלי להשאיר הייתה שגויה, ואני חוזר בי ממנה.
+
+  *Translation:* "No. My recommendation to keep it was wrong, and I am retracting it." It then explained that the
+  selection procedure, not the model, could not be defended: on validation the three σ² candidates differed by
+  0.028 MAE (50.238 vs 50.266), so the choice of σ² was effectively arbitrary. It pointed to the option of estimating
+  σ² from training data. It also said the wording had to be checked against the original PDF, not the partial
+  translation, before deciding.
+- **Decision:** **Rejected** the recommendation. I supplied the PDF. p.11 §3 reads "Choose candidate α/noise
+  configurations **or estimate their values from training data**. Compare fitted configurations using validation
+  MAE; state your estimation/search procedure." Decision 1 was changed:
+  - σ² is now estimated on training only (residual variance of a Ridge with fixed α = 1);
+  - only α is chosen by validation MAE.
+
+  The issue was noticed on the first full run, after its test coverage had been printed. The change is justified by
+  the method itself (MAE cannot identify σ²) and was evaluated on validation numbers only. PROJECT_PLAN.md §7 and the
+  report state this.
+- **Code reference:** `config.json` (`hyperparameter_grids.bayesian`), `train_evaluate.py` (`candidate_grid`,
+  `estimate_sigma2_base`, frozen key `bayesian_sigma2_estimate`), `checks/test_pipeline.py`
+  (`test_bayesian_candidates_share_the_training_sigma2_estimate`); PR #75.
+- **Verification run:** validation coverage before and after, with the same models, α = 0.001:
+  - σ² = 0.5 × base: 59.8% / 73.3%
+  - σ² = base: 71.2% / 83.7%
+  - MAE 50.238 vs 50.247
+
+  `python -m pytest checks -W error::UserWarning` → 160 passed, 0 failed, 3 skipped (at the time). After regenerating,
+  test coverage is 72.3% / 83.6%. The remaining under-coverage is reported as a real limitation: validation residual
+  variance is about 2.25 times the training value.
 
 ---
 
