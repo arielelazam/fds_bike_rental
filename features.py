@@ -102,22 +102,98 @@ def build_raw_features(hourly: pd.DataFrame, targets: pd.DatetimeIndex) -> pd.Da
     return out
 
 
+def _category_name(column: str, value: int) -> str:
+    return f"{column}={value:02d}" if column in ("hour", "month") else f"{column}={value}"
+
+
 class Preprocessor:
-    """Median imputation + missing flags + one-hot + standardization (train-only fit)."""
+    """Median imputation + missing flags + one-hot + standardization (train-only fit).
+
+    Column order (fixed, readable):
+        hour=00..23, weekday=0..6, month=01..12      one-hot of the categories seen in training
+        holiday, workingday                          0/1, not scaled
+        7 history features                           training-median imputed, then standardized
+        7 <name>__missing flags                      0/1, not scaled
+    With use_history=False ("Calendar only") the last two groups are left out.
+
+    Rules (config.json -> preprocessing):
+        * zero std: a numeric column with training std == 0 is centred only (std := 1)
+        * unknown category: a value not seen in training gets all-zero one-hot columns
+    """
 
     def __init__(self, use_history: bool = True):
         # use_history=False -> "Calendar only" variant for the Ridge history experiment
         self.use_history = use_history
 
+    # ---- fit -------------------------------------------------------------------------------
     def fit(self, train_raw: pd.DataFrame) -> "Preprocessor":
-        raise NotImplementedError
+        self.categories_ = {c: sorted(int(v) for v in pd.unique(train_raw[c].dropna()))
+                            for c in CALENDAR_CATEGORICAL}
+        self.medians_, self.means_, self.stds_ = {}, {}, {}
+        if self.use_history:
+            for name in HISTORY_FEATURES:
+                values = train_raw[name].astype(float)
+                if values.notna().sum() == 0:
+                    raise ValueError(f"{name}: no observed training value to take a median from")
+                median = float(values.median())
+                filled = values.fillna(median)
+                std = float(filled.std(ddof=0))
+                self.medians_[name] = median
+                self.means_[name] = float(filled.mean())
+                self.stds_[name] = std if std > 0 else 1.0
+        self.feature_names_ = self._names()
+        return self
 
+    def _names(self) -> list[str]:
+        names = [_category_name(c, v) for c in CALENDAR_CATEGORICAL for v in self.categories_[c]]
+        names += list(CALENDAR_BINARY)
+        if self.use_history:
+            names += list(HISTORY_FEATURES) + [f"{n}__missing" for n in HISTORY_FEATURES]
+        return names
+
+    # ---- transform -------------------------------------------------------------------------
     def transform(self, raw: pd.DataFrame) -> tuple[np.ndarray, list[str]]:
-        raise NotImplementedError
+        if not hasattr(self, "feature_names_"):
+            raise RuntimeError("Preprocessor.transform called before fit")
+        blocks = []
+        for c in CALENDAR_CATEGORICAL:
+            values = raw[c].to_numpy()
+            blocks.append(np.column_stack([values == v for v in self.categories_[c]]).astype(float))
+        binary = raw[list(CALENDAR_BINARY)]
+        if binary.isna().any().any():
+            raise ValueError("holiday/workingday missing for some target hours (target not in the data)")
+        blocks.append(binary.to_numpy(dtype=float))
+        if self.use_history:
+            filled, flags = self.impute(raw)
+            scaled = [(filled[n] - self.means_[n]) / self.stds_[n] for n in HISTORY_FEATURES]
+            blocks.append(np.column_stack(scaled))
+            blocks.append(flags.to_numpy(dtype=float))
+        X = np.hstack(blocks)
+        return X, list(self.feature_names_)
 
+    def impute(self, raw: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame]:
+        """(history values after training-median imputation, missing flags) — unscaled, for display."""
+        values = raw[list(HISTORY_FEATURES)].astype(float)
+        flags = values.isna()
+        for n in HISTORY_FEATURES:
+            column = f"{n}__missing"
+            if column in raw:
+                flags[n] = flags[n] | raw[column].astype(bool)
+        filled = values.mask(flags).fillna(self.medians_)
+        flags.columns = [f"{n}__missing" for n in HISTORY_FEATURES]
+        return filled, flags
+
+    # ---- freezing --------------------------------------------------------------------------
     def save(self, path) -> None:
-        raise NotImplementedError
+        import joblib
+
+        joblib.dump(self, path)
 
     @classmethod
     def load(cls, path) -> "Preprocessor":
-        raise NotImplementedError
+        import joblib
+
+        obj = joblib.load(path)
+        if not isinstance(obj, cls):
+            raise TypeError(f"{path} does not hold a {cls.__name__}")
+        return obj
