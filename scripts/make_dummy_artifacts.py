@@ -18,13 +18,20 @@ from __future__ import annotations
 
 import argparse
 import json
+import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 import pandas as pd
 from scipy.stats import norm, poisson
 
 ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+import data  # noqa: E402  (repo-root modules; the script lives in scripts/)
+import features  # noqa: E402
+import metrics  # noqa: E402
+import train_evaluate  # noqa: E402
 MODEL_IDS = ("baseline", "ridge", "lasso", "poisson", "bayesian")
 PREDICTION_COLUMNS = (
     "timestamp", "period", "model", "raw_mean", "point", "actual", "signed_error", "abs_error",
@@ -153,6 +160,25 @@ def make_residuals_by_hour(pred: pd.DataFrame, default_model: str) -> pd.DataFra
     })
 
 
+def make_data_audit(config: dict, hours: pd.DataFrame) -> pd.DataFrame:
+    """The real data.audit, so the dummy file has exactly the real schema. On the real hour.csv it is the
+    real audit (the cleaning rules see the raw file); on synthetic hours nothing was dropped."""
+    csv = ROOT / config["data_path"]
+    hourly = data.load_hourly(csv) if csv.is_file() else hours.set_index("timestamp")
+    return data.audit(hourly, config["periods"])
+
+
+def make_count_distribution(hours: pd.DataFrame, config: dict) -> pd.DataFrame:
+    """Same function the pipeline uses, so the dummy file has exactly the real schema."""
+    p = config["periods"]
+    cnt = hours.set_index("timestamp")["cnt"]
+    train = cnt[pd.Timestamp(p["train"]["start"]):pd.Timestamp(p["train"]["end"])].to_numpy()
+    val = cnt[pd.Timestamp(p["validation"]["start"]):pd.Timestamp(p["validation"]["end"])].to_numpy()
+    tk = SimpleNamespace(histogram_bins=metrics.histogram_bins, bin_proportions=metrics.bin_proportions,
+                         total_variation=metrics.total_variation)
+    return train_evaluate.count_distribution_table(train, val, config, tk)
+
+
 def candidate_grid(config: dict) -> dict[str, list[dict]]:
     grids = config["hyperparameter_grids"]
     sigma2 = grids["bayesian"].get("sigma2")
@@ -202,13 +228,6 @@ def make_inputs(config: dict) -> pd.DataFrame | None:
     """inputs.csv built with the REAL data/features code and the pipeline's own inputs_table, so the
     columns are exactly those of the real file. Returns None until data.py and features.py are
     implemented (or without hour.csv); the app then shows its "file missing" message for that panel."""
-    import sys
-
-    sys.path.insert(0, str(ROOT))
-    import data
-    import features
-    import train_evaluate
-
     try:
         hourly = data.load_hourly(ROOT / config["data_path"])
         raw = features.build_raw_features(hourly, hourly.index)
@@ -245,6 +264,8 @@ def main() -> None:
     make_coverage(pred).to_csv(args.out / "metrics_coverage.csv", index=False)
     make_residuals_by_hour(pred, default_model).to_csv(args.out / "metrics_residuals_by_hour.csv", index=False)
     validation.to_csv(args.out / "validation_results.csv", index=False)
+    make_data_audit(config, hours).to_csv(args.out / "data_audit.csv", index=False)
+    make_count_distribution(hours, config).to_csv(args.out / "count_distribution.csv", index=False)
     inputs = make_inputs(config)
     if inputs is not None:
         inputs.to_csv(args.out / "inputs.csv", index=False)

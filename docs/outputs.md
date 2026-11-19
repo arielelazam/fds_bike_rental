@@ -136,6 +136,22 @@ it to disk **before** any test-period score is computed.
 | `default_model` | The model with the lowest validation MAE (tie rule: model order, then smaller penalty) |
 | `training_time_definition` | What `train_seconds` in `metrics.csv` measures |
 
+## `count_distribution.csv`
+
+Training vs validation count distribution for screen 1 (PDF p.20). Bins are fitted on **training** counts only
+(decision 5: 20 equal-width bins from 0 to the training 99th percentile, left-closed, plus an overflow bin) and then
+applied unchanged to validation. Test-period counts are not used.
+
+| Column | Meaning | Units | Empty when |
+| --- | --- | --- | --- |
+| `bin` | Bin number, `0` … `20` (`20` = overflow) | — | never |
+| `label` | Readable range, e.g. `[0, 30.45)` or `[609, inf) overflow` | — | never |
+| `lower`, `upper` | Bin bounds; the bin is `lower ≤ cnt < upper`; the overflow bin has `upper = inf` | rentals/hour | never |
+| `train_count`, `validation_count` | Observed hours of the period whose `cnt` falls in the bin | hours | never |
+| `train_proportion`, `validation_proportion` | Count ÷ observed hours of the period (each column sums to 1) | share | never |
+| `n_train`, `n_validation` | Observed hours in each period (same on every row) | hours | never |
+| `tv` | Total variation distance ½ Σ \|p − q\| over all bins (same on every row) | 0–1 | never |
+
 ## `data_audit.csv`
 
 Written by `data.audit` (task 1.3). One row per period (`train`, `validation`, `test`) plus `all`, which spans

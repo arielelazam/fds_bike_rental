@@ -59,11 +59,12 @@ TABLE_FILES = {
     "metrics_residuals_by_hour": "metrics_residuals_by_hour.csv",
     "validation_results": "validation_results.csv",
     "data_audit": "data_audit.csv",
+    "count_distribution": "count_distribution.csv",
 }
 # Page-level requirements block the whole screen. Screens built from independent sections
 # (Compare models) check per section instead, so one missing file does not hide the rest.
 PAGE_REQUIREMENTS = {
-    "Data overview": ("data_audit",),
+    "Data overview": (),  # sections check their own files
     "Forecast one hour": ("predictions",),  # models are checked by the forecast provider
     "Compare models": (),
     "Inspect model behaviour": ("predictions", "validation_results"),
@@ -222,10 +223,164 @@ def under_construction(page: str) -> None:
 # --------------------------------------------------------------------------- screens
 
 
-def page_data_overview(art: Artifacts) -> None:
-    if not require(art, PAGE_REQUIREMENTS["Data overview"]):
+# ---- Data overview (task 5.2; PDF pp.3, 4 §3, 5, 20 §3) ----------------------------------------
+#
+# Model scores are never computed in the app. This screen is the one place that summarises the DATA
+# for an analyst-chosen date range (observed/missing counts, the gap-preserving series, means by
+# hour x workingday). Those depend on the selector and cannot be precomputed (PDF p.4 §3). The
+# train-vs-validation count distribution is fixed and is read from count_distribution.csv.
+
+FIELD_DEFINITIONS = pd.DataFrame([
+    ("timestamp", "Start of the hour (dteday + hr); the row covers HH:00–HH:59", "date-time", "index"),
+    ("season", "1 winter, 2 spring, 3 summer, 4 fall", "category", "not a model input"),
+    ("yr", "0 = 2011, 1 = 2012", "category", "not a model input"),
+    ("mnth", "Month of the target hour", "1–12", "calendar input (one-hot)"),
+    ("hr", "Hour of day of the target hour", "0–23", "calendar input (one-hot)"),
+    ("holiday", "Public holiday", "0/1", "calendar input"),
+    ("weekday", "Day of week, dataset convention Sunday = 0 … Saturday = 6", "0–6", "calendar input (one-hot)"),
+    ("workingday", "1 = neither weekend nor holiday", "0/1", "calendar input"),
+    ("weathersit", "1 clear … 4 heavy rain/snow", "category", "not a model input"),
+    ("temp", "Temperature, normalised (t − t_min)/(t_max − t_min), t_min = −8 °C, t_max = +39 °C (UCI README)",
+     "0–1", "previous hour only (t − 1h)"),
+    ("atemp", "Feels-like temperature, normalised, t_min = −16 °C, t_max = +50 °C (UCI README)", "0–1",
+     "not a model input"),
+    ("hum", "Humidity, normalised: divided by 100", "0–1", "previous hour only (t − 1h)"),
+    ("windspeed", "Wind speed, normalised: divided by 67 (the maximum)", "0–1", "previous hour only (t − 1h)"),
+    ("cnt", "Total rentals in the hour (target)", "rentals/hour", "target; earlier hours as history"),
+    ("casual, registered", "Components of cnt (casual + registered = cnt)", "rentals/hour", "EXCLUDED: reveal the target"),
+    ("instant", "Row index of the CSV", "—", "EXCLUDED: not information"),
+], columns=["Field", "Meaning", "Units / values", "Use in this project"])
+
+
+@st.cache_data(show_spinner="Reading hour.csv…")
+def load_source_data(path: str, mtime: float) -> pd.DataFrame:
+    """data.load_hourly, the same cleaning rules as the pipeline. `mtime` only keys the cache."""
+    import data
+
+    return data.load_hourly(path)
+
+
+def dropped_in_range(hourly: pd.DataFrame, first: pd.Timestamp, last: pd.Timestamp) -> pd.DataFrame:
+    """Rows load_hourly removed (duplicate / invalid target) whose timestamp is in [first, last]."""
+    import data
+
+    dropped = data.dropped_rows(hourly)
+    keep = (dropped["timestamp"] >= first) & (dropped["timestamp"] <= last)
+    return dropped[keep].sort_values("timestamp", kind="stable").reset_index(drop=True)
+
+
+def hour_workingday_means(hourly: pd.DataFrame) -> pd.DataFrame:
+    """Mean cnt and group size n per (hour, workingday) — 24 rows; empty group -> n = 0, empty mean."""
+    out = pd.DataFrame({"Hour": [f"{h:02d}:00" for h in range(24)]})
+    for wd, label in ((1, "working day"), (0, "weekend/holiday")):
+        part = hourly[hourly["workingday"] == wd]
+        stats = part.groupby(part.index.hour)["cnt"].agg(["mean", "size"]).reindex(range(24))
+        out[f"Mean cnt, {label}"] = stats["mean"].to_numpy(dtype=float)
+        out[f"n, {label}"] = stats["size"].fillna(0).to_numpy(dtype=int)
+    return out
+
+
+def _section_source(art: Artifacts, hourly: pd.DataFrame) -> None:
+    st.subheader("1 · Source rows and fields")
+    st.caption("UCI Bike Sharing, hour.csv (Capital Bikeshare, 2011–2012). Weather fields keep the dataset's "
+               "normalised units. Leaking/index columns are removed on load and listed below as excluded.")
+    st.dataframe(hourly.head(8).reset_index(), hide_index=True, key="source_rows")
+    with st.expander("Field definitions"):
+        st.dataframe(FIELD_DEFINITIONS, hide_index=True, key="field_definitions")
+
+
+def _section_audit(art: Artifacts, hourly: pd.DataFrame) -> None:
+    st.subheader("2 · Observed and missing hours")
+    first, last = hourly.index.min().date(), hourly.index.max().date()
+    picked = st.date_input("Date range", value=(first, last), min_value=first, max_value=last, key="overview_range")
+    if not isinstance(picked, (tuple, list)) or len(picked) != 2:
+        st.info("Pick an end date to complete the range.")
         return
-    under_construction("Data overview")
+    start, end = picked
+    calendar = pd.date_range(pd.Timestamp(start), pd.Timestamp(end) + pd.Timedelta(hours=23), freq="h")
+    in_range = hourly.loc[(hourly.index >= calendar[0]) & (hourly.index <= calendar[-1])]
+    missing = calendar.difference(in_range.index)
+    label = f"{start} – {end}"
+
+    import data
+
+    dropped = dropped_in_range(hourly, calendar[0], calendar[-1])
+    m1, m2, m3, m4, m5 = st.columns(5)
+    m1.metric("Observed hours", f"{len(in_range):,}")
+    m2.metric("Calendar hours", f"{len(calendar):,}")
+    m3.metric("Missing hours", f"{len(missing):,}")
+    m4.metric("Duplicate rows", f"{int((dropped['reason'] == data.REASON_DUPLICATE).sum()):,}")
+    m5.metric("Excluded rows", f"{int((dropped['reason'] == data.REASON_INVALID).sum()):,}")
+    st.caption(f"Selected range {label}. A missing hour has no row in hour.csv: it is shown as a gap, "
+               "never as zero, and is neither forecast nor scored. Duplicate rows (first occurrence kept) and "
+               "rows with an invalid count are removed on load, by the same rules as data_audit.csv.")
+    if len(dropped):
+        with st.expander(f"Rows removed on load in this range ({len(dropped)})"):
+            st.dataframe(dropped, hide_index=True, key="dropped_rows")
+
+    if len(missing):
+        run_id = (missing.to_series().diff() != pd.Timedelta(hours=1)).cumsum().to_numpy()
+        runs = (pd.DataFrame({"t": missing, "run": run_id}).groupby("run")["t"]
+                .agg(first="min", last="max", hours="size").sort_values("first").reset_index(drop=True))
+        with st.expander(f"Missing hours in this range ({len(missing)}, {len(runs)} gaps)"):
+            st.dataframe(runs, hide_index=True, key="missing_runs")
+
+    series = in_range["cnt"].reindex(calendar)          # NaN for missing hours -> gaps, never 0
+    fig = go.Figure(go.Scattergl(x=calendar, y=series, mode="lines", connectgaps=False, line=dict(width=0.8),
+                                 name="cnt"))
+    fig.update_layout(title=f"Hourly rentals, {label} (gaps = missing hours)", xaxis_title="Hour",
+                      yaxis_title="Rentals per hour", height=380)
+    st.plotly_chart(fig, use_container_width=True, key="overview_series")
+
+    st.markdown(f"**Average rentals by hour and working-day status** · {label}")
+    st.dataframe(hour_workingday_means(in_range), hide_index=True, key="hour_workingday",
+                 column_config={c: NUM2 for c in ("Mean cnt, working day", "Mean cnt, weekend/holiday")})
+
+    st.markdown("**Data audit by period** (duplicates and excluded rows are counted here)")
+    if require(art, ("data_audit",)):
+        st.dataframe(art.tables["data_audit"], hide_index=True, key="audit_table")
+        st.download_button("Download data_audit.csv", data=(art.directory / TABLE_FILES["data_audit"]).read_bytes(),
+                           file_name="data_audit.csv", mime="text/csv", key="download_audit")
+
+
+def _section_distribution(art: Artifacts) -> None:
+    st.subheader("3 · Count distribution: training vs validation")
+    st.caption(f"Fixed full periods, not affected by the date range above. {period_label(art.config, 'train')} · "
+               f"{period_label(art.config, 'validation')}. Bins are fitted on training counts only and frozen.")
+    if not require(art, ("count_distribution",)):
+        return
+    cd = art.tables["count_distribution"]
+    a, b, c = st.columns(3)
+    a.metric("Training hours", f"{int(cd['n_train'].iloc[0]):,}")
+    b.metric("Validation hours", f"{int(cd['n_validation'].iloc[0]):,}")
+    c.metric("Total variation distance", f"{cd['tv'].iloc[0]:.4f}")
+    fig = go.Figure([
+        go.Bar(x=cd["label"], y=cd["train_proportion"], name="Training"),
+        go.Bar(x=cd["label"], y=cd["validation_proportion"], name="Validation"),
+    ])
+    fig.update_layout(barmode="group", title="Share of observed hours per rental-count bin (shared training bins)",
+                      xaxis_title="Rentals per hour (bin)", yaxis_title="Proportion of hours", height=420,
+                      xaxis_tickangle=-45)
+    st.plotly_chart(fig, use_container_width=True, key="distribution_chart")
+    st.dataframe(cd[["label", "lower", "upper", "train_count", "train_proportion", "validation_count",
+                     "validation_proportion"]], hide_index=True, key="distribution_table",
+                 column_config={"train_proportion": st.column_config.NumberColumn(format="%.4f"),
+                                "validation_proportion": st.column_config.NumberColumn(format="%.4f")})
+    st.caption("TV = ½ Σ |p_b − q_b| over the bins above: 0 means identical binned proportions, 1 no overlap. "
+               "The value depends on the bin boundaries, which is why they are shown.")
+
+
+def page_data_overview(art: Artifacts) -> None:
+    csv = ROOT / art.config.get("data_path", "data/raw/hour.csv")
+    if csv.is_file():
+        hourly = load_source_data(str(csv), csv.stat().st_mtime)
+        _section_source(art, hourly)
+        st.divider()
+        _section_audit(art, hourly)
+    else:
+        st.warning(f"`{csv.relative_to(ROOT)}` not found. Download it with `python scripts/download_data.py`.")
+    st.divider()
+    _section_distribution(art)
 
 
 # ---- Forecast one hour (task 5.3; PDF pp.2, 12 §3, 14 §2, 15) ------------------------------
