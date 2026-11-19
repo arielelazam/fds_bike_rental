@@ -25,6 +25,7 @@ from sklearn.linear_model import Ridge
 from streamlit.testing.v1 import AppTest
 
 import metrics
+import models
 import train_evaluate as te
 from models import Forecast
 
@@ -70,6 +71,11 @@ class StandInPreprocessor:
         self.median = float(np.nanmedian(train_raw["previous_hour_count"]))
         self.mean = float(np.nanmean(train_raw["previous_hour_count"]))
         self.std = float(np.nanstd(train_raw["previous_hour_count"])) or 1.0
+        # the attributes features.Preprocessor exposes, which models/preprocessing.json is written from
+        self.categories_ = {"hour": list(range(24))}
+        self.medians_ = {"previous_hour_count": self.median} if self.use_history else {}
+        self.means_ = {"previous_hour_count": self.mean} if self.use_history else {}
+        self.stds_ = {"previous_hour_count": self.std} if self.use_history else {}
         return self
 
     def transform(self, raw):
@@ -102,13 +108,15 @@ class StandInBaseline:
     def fit(self, X, y, calendar=None):
         FIT_LOG["models"].append(("baseline", len(y)))
         df = calendar.assign(y=y)
-        self.table = df.groupby(["hour", "workingday"])["y"].mean()
-        self.overall = float(np.mean(y))
+        g = df.groupby(["hour", "workingday"])["y"]
+        self.table_ = pd.DataFrame({"mean": g.mean(), "n": g.size()}).reset_index()
+        self.overall_mean_ = float(np.mean(y))
         return self
 
     def predict(self, X, calendar=None):
-        mu = self.table.reindex(pd.MultiIndex.from_frame(calendar[["hour", "workingday"]])).to_numpy()
-        mu = np.where(np.isnan(mu), self.overall, mu)
+        lookup = self.table_.set_index(["hour", "workingday"])["mean"]
+        mu = lookup.reindex(pd.MultiIndex.from_frame(calendar[["hour", "workingday"]])).to_numpy()
+        mu = np.where(np.isnan(mu), self.overall_mean_, mu)
         return Forecast(raw_mean=mu, point=mu)
 
 
@@ -133,27 +141,20 @@ class StandInLasso(StandInLinear):
     kind = "lasso"
 
 
-class StandInPoisson(StandInLinear):
-    kind = "poisson"
+class StandInPoisson(models.PoissonModel):
+    """The real Poisson model (3.3, checked in test_models.py) with the fit logged."""
 
-    def predict(self, X, calendar=None):
-        mu = np.maximum(self.m.predict(X), 1.0)
-        return Forecast(raw_mean=mu, point=mu, lower80=poisson.ppf(0.1, mu), upper80=poisson.ppf(0.9, mu),
-                        lower95=poisson.ppf(0.025, mu), upper95=poisson.ppf(0.975, mu))
+    def fit(self, X, y, calendar=None):
+        FIT_LOG["models"].append(("poisson", len(y)))
+        return super().fit(X, y, calendar)
 
 
-class StandInBayesian(StandInLinear):
-    kind = "bayesian"
+class StandInBayesian(models.BayesianLinearRegression):
+    """The real posterior maths (3.4/3.5, already checked in test_models.py) with the fit logged."""
 
-    def predict(self, X, calendar=None):
-        mu = self.m.predict(X)
-        var_coef = np.full(len(mu), 4.0)
-        var_total = self.sigma2 + var_coef
-        sd = np.sqrt(var_total)
-        return Forecast(raw_mean=mu, point=np.maximum(mu, 0.0),
-                        lower80=mu - 1.28155 * sd, upper80=mu + 1.28155 * sd,
-                        lower95=mu - 1.95996 * sd, upper95=mu + 1.95996 * sd,
-                        var_noise=np.full(len(mu), self.sigma2), var_coef=var_coef, var_total=var_total)
+    def fit(self, X, y, calendar=None):
+        FIT_LOG["models"].append(("bayesian", len(y)))
+        return super().fit(X, y, calendar)
 
 
 def stand_in_toolkit(hourly: pd.DataFrame) -> te.Toolkit:
@@ -464,6 +465,55 @@ def test_models_folder_holds_preprocessor_five_models_and_manifest(run):
     assert manifest["default_model"] == run["frozen"]["default_model"]
     assert manifest["feature_names"][:2] == ["hour=00", "hour=01"]           # readable names kept
     assert {"numpy", "pandas", "scikit-learn", "joblib", "python"} <= set(manifest["versions"])
+
+
+def test_frozen_config_references_every_saved_model_file(run):
+    """PDF p.13: selected settings, model references and default in config.json."""
+    refs = run["frozen"]["model_files"]
+    paths = [refs["preprocessor"], refs["manifest"], *refs["models"].values(), *refs["readable"].values()]
+    assert set(refs["models"]) == set(te.MODEL_ORDER)
+    for rel in paths:
+        assert (run["out"] / rel).is_file(), rel
+
+
+def test_readable_model_files_reproduce_predictions_csv(run, hourly):
+    """The CSV/JSON companions alone give the saved forecasts: b + x'w (Ridge, Lasso), exp(b + x'w)
+    (Poisson), phi'm and phi'S phi (Bayesian), the lookup mean (baseline)."""
+    out, mdir = run["out"], run["out"] / "models"
+    prep = joblib.load(mdir / "preprocessor.joblib")
+    doc = json.loads((mdir / "preprocessing.json").read_text(encoding="utf-8"))
+    assert doc["feature_names"] == json.loads((mdir / "manifest.json").read_text(encoding="utf-8"))["feature_names"]
+    assert doc["medians"] == prep.medians_ and doc["means"] == prep.means_ and doc["stds"] == prep.stds_
+
+    raw = build_raw_features(hourly, hourly.index)
+    scored = np.isin(assign_period(hourly.index, CONFIG["periods"]), ["validation", "test"])
+    X, _ = prep.transform(raw)
+    X, cal = X[scored], raw.loc[scored, ["hour", "workingday"]]
+    pred = pd.read_csv(out / "predictions.csv", float_precision="round_trip")
+    saved = {m: pred[pred["model"] == m].reset_index(drop=True) for m in te.MODEL_ORDER}
+
+    coefs = pd.read_csv(mdir / "coefficients.csv", float_precision="round_trip")
+    for model in ("ridge", "lasso", "poisson"):
+        c = coefs[coefs["model"] == model]
+        b = c.loc[c["term"] == "intercept", "coefficient"].iloc[0]
+        w = c.loc[c["term"] == "coefficient", "coefficient"].to_numpy()
+        assert c.loc[c["term"] == "coefficient", "feature"].tolist() == doc["feature_names"]
+        eta = b + X @ w
+        np.testing.assert_allclose(np.exp(eta) if model == "poisson" else eta, saved[model]["raw_mean"], rtol=1e-9, atol=1e-9)
+
+    m = pd.read_csv(mdir / "bayesian_posterior_mean.csv", float_precision="round_trip")
+    S = pd.read_csv(mdir / "bayesian_posterior_cov.csv", index_col="feature", float_precision="round_trip")
+    assert m["feature"].tolist() == ["(intercept)", *doc["feature_names"]] == list(S.columns) == list(S.index)
+    phi = np.column_stack([np.ones(len(X)), X])
+    np.testing.assert_allclose(phi @ m["posterior_mean"].to_numpy(), saved["bayesian"]["raw_mean"], rtol=1e-9, atol=1e-9)
+    np.testing.assert_allclose(np.einsum("ij,jk,ik->i", phi, S.to_numpy(), phi), saved["bayesian"]["var_coef"], rtol=1e-9)
+    np.testing.assert_allclose(m["posterior_sd"] ** 2, np.diag(S.to_numpy()), rtol=1e-12)
+
+    table = pd.read_csv(mdir / "baseline_table.csv", float_precision="round_trip")
+    pairs = table[table["group"] == "pair"].astype({"hour": int, "workingday": int}).set_index(["hour", "workingday"])["mean"]
+    fallback = table.loc[table["group"] == "overall (fallback)", "mean"].iloc[0]
+    looked_up = pairs.reindex(pd.MultiIndex.from_frame(cal.astype(int))).to_numpy()
+    np.testing.assert_array_equal(np.where(np.isnan(looked_up), fallback, looked_up), saved["baseline"]["raw_mean"])
 
 
 def test_reloaded_objects_reproduce_predictions_csv(run, hourly):

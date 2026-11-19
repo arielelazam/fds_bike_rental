@@ -468,6 +468,7 @@ def run_pipeline(config: dict, out_dir: Path, tk: Toolkit | None = None) -> dict
                                   "coefficients_file": LASSO_PATH_FILE, "intercept_excluded_from_count": True}
     lasso_path.to_csv(out_dir / LASSO_PATH_FILE, index=False)
     frozen["training_time_definition"] = TRAINING_TIME_DEFINITION
+    frozen["model_files"] = model_references()        # PDF p.13: "selected settings, model references and default"
     frozen["bayesian_sigma2_estimate"] = {
         "value": sigma2_base, "method": config["hyperparameter_grids"]["bayesian"]["sigma2"]["method"],
         "ridge_alpha": config["hyperparameter_grids"]["bayesian"]["sigma2"]["ridge_alpha"],
@@ -532,7 +533,75 @@ def save_frozen_models(models_dir: Path, prep, chosen: dict, frozen: dict, featu
                      "scikit-learn": sklearn.__version__, "joblib": joblib.__version__},
     }
     (models_dir / "manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+    write_readable_companions(models_dir, prep, chosen, feature_names, frozen)
     return manifest
+
+
+# Readable companions of the joblib files (PDF p.22: "baseline lookup, medians, encoding/scaling and
+# Bayesian posterior"; p.9: "selected coefficients/intercepts"). They are written FROM the fitted objects
+# and checked to reproduce predictions.csv, so a reader can verify every forecast without unpickling.
+# Attributes they read (the contract): Preprocessor categories_/medians_/means_/stds_; SeasonalBaseline
+# table_/overall_mean_; Ridge/Lasso/Poisson coef_/intercept_; BayesianLinearRegression m_/S_/alpha/sigma2.
+READABLE_FILES = {
+    "preprocessing": "preprocessing.json",
+    "baseline_table": "baseline_table.csv",
+    "coefficients": "coefficients.csv",
+    "bayesian_posterior_mean": "bayesian_posterior_mean.csv",
+    "bayesian_posterior_cov": "bayesian_posterior_cov.csv",
+}
+LINEAR_MODELS = ("ridge", "lasso", "poisson")
+
+
+def _plain(mapping: dict) -> dict:
+    return {str(k): (float(v) if np.isscalar(v) else [int(x) for x in v]) for k, v in mapping.items()}
+
+
+def write_readable_companions(models_dir: Path, prep, chosen: dict, feature_names, frozen: dict) -> None:
+    models_dir = Path(models_dir)
+    names = list(feature_names)
+    doc = {
+        "feature_names": names,
+        "categories": _plain(prep.categories_),
+        "medians": _plain(prep.medians_),
+        "means": _plain(prep.means_),
+        "stds": _plain(prep.stds_),
+        "rules": frozen.get("preprocessing", {}),
+        "note": "fitted on training hours only. A history input is imputed with its median, then scaled as "
+                "(value - mean) / std; one-hot and 0/1 columns are not scaled. Column order = feature_names.",
+    }
+    (models_dir / READABLE_FILES["preprocessing"]).write_text(json.dumps(doc, indent=2), encoding="utf-8")
+
+    base = chosen["baseline"]
+    table = base.table_.assign(group="pair")[["group", "hour", "workingday", "mean", "n"]].astype(
+        {"hour": "Int64", "workingday": "Int64"})
+    fallback = pd.DataFrame({"group": ["overall (fallback)"], "hour": pd.array([pd.NA], dtype="Int64"),
+                             "workingday": pd.array([pd.NA], dtype="Int64"),
+                             "mean": [base.overall_mean_], "n": [int(table["n"].sum())]})
+    pd.concat([table, fallback], ignore_index=True).to_csv(models_dir / READABLE_FILES["baseline_table"], index=False)
+
+    rows = []
+    for model in LINEAR_MODELS:
+        est = chosen[model]
+        rows.append(pd.DataFrame({"model": model, "term": "intercept", "feature": ["(intercept)"],
+                                  "coefficient": [float(est.intercept_)]}))
+        rows.append(pd.DataFrame({"model": model, "term": "coefficient", "feature": names,
+                                  "coefficient": np.asarray(est.coef_, dtype=float)}))
+    pd.concat(rows, ignore_index=True).to_csv(models_dir / READABLE_FILES["coefficients"], index=False)
+
+    bayes = chosen["bayesian"]
+    terms = ["(intercept)", *names]
+    pd.DataFrame({"feature": terms, "posterior_mean": bayes.m_, "posterior_sd": np.sqrt(np.diag(bayes.S_))}).to_csv(
+        models_dir / READABLE_FILES["bayesian_posterior_mean"], index=False)
+    pd.DataFrame(bayes.S_, index=pd.Index(terms, name="feature"), columns=terms).to_csv(
+        models_dir / READABLE_FILES["bayesian_posterior_cov"])
+
+
+def model_references() -> dict:
+    """Paths (relative to the artifacts folder) of every frozen object, for the frozen config.json (PDF p.13)."""
+    return {"preprocessor": f"{MODELS_DIR}/{PREPROCESSOR_FILE}",
+            "models": {m: f"{MODELS_DIR}/{m}.joblib" for m in MODEL_ORDER},
+            "manifest": f"{MODELS_DIR}/manifest.json",
+            "readable": {k: f"{MODELS_DIR}/{v}" for k, v in READABLE_FILES.items()}}
 
 
 def load_frozen_models(models_dir: Path, load_preprocessor: Callable) -> tuple[object, dict, dict]:
