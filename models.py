@@ -17,6 +17,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 import numpy as np
+import pandas as pd
 
 
 @dataclass
@@ -33,19 +34,121 @@ class Forecast:
 
 
 class SeasonalBaseline:
-    """Mean cnt per (hour, workingday) on training; fallback = overall training mean."""
+    """Mean cnt per (hour, workingday) on training; fallback = overall training mean.
+
+    Ignores X. The fitted lookup table (hour, workingday, mean, n) is `table_`, the fallback is
+    `overall_mean_`. point = raw_mean (never clipped or rounded). No intervals.
+    """
+
+    name = "baseline"
+    KEYS = ("hour", "workingday")
+
+    def __init__(self):
+        self.params: dict = {}
+
+    def _keys(self, calendar) -> pd.MultiIndex:
+        if calendar is None:
+            raise ValueError("SeasonalBaseline needs calendar with columns hour and workingday")
+        return pd.MultiIndex.from_arrays([np.asarray(calendar[k]).astype(int) for k in self.KEYS],
+                                         names=list(self.KEYS))
+
+    def fit(self, X, y, calendar=None) -> "SeasonalBaseline":
+        y = np.asarray(y, dtype=float)
+        by_pair = pd.Series(y, index=self._keys(calendar)).groupby(level=list(self.KEYS))
+        self.table_ = pd.DataFrame({"mean": by_pair.mean(), "n": by_pair.size()}).reset_index()
+        self.overall_mean_ = float(np.mean(y))
+        return self
+
+    def predict(self, X, calendar=None) -> Forecast:
+        lookup = self.table_.set_index(list(self.KEYS))["mean"]
+        mu = lookup.reindex(self._keys(calendar)).to_numpy(dtype=float)
+        mu = np.where(np.isnan(mu), self.overall_mean_, mu)      # pair never seen in training
+        return Forecast(raw_mean=mu, point=mu.copy())
 
 
-class RidgeModel:
+class _PenalizedLinear:
+    """Shared Ridge/Lasso logic: raw_mean = b + x^T w (kept unclipped), point = max(0, raw_mean)."""
+
+    name = ""
+
+    def __init__(self, alpha: float = 1.0):
+        if not alpha > 0:
+            raise ValueError(f"{type(self).__name__}: alpha must be positive, got {alpha}")
+        self.alpha = float(alpha)
+        self.params = {"alpha": self.alpha}
+
+    def _estimator(self):
+        raise NotImplementedError
+
+    def fit(self, X, y, calendar=None):
+        self.model_ = self._estimator().fit(np.asarray(X, dtype=float), np.asarray(y, dtype=float))
+        self.coef_ = self.model_.coef_
+        self.intercept_ = float(self.model_.intercept_)
+        return self
+
+    def predict(self, X, calendar=None) -> Forecast:
+        mu = self.model_.predict(np.asarray(X, dtype=float))
+        return Forecast(raw_mean=mu, point=np.maximum(mu, 0.0))
+
+    def coefficient_table(self, feature_names) -> pd.DataFrame:
+        """(feature, coefficient) with the intercept as the first row, for the report and screen 4."""
+        if len(feature_names) != len(self.coef_):
+            raise ValueError(f"{len(feature_names)} names for {len(self.coef_)} coefficients")
+        return pd.DataFrame({"feature": ["(intercept)", *feature_names],
+                             "coefficient": [self.intercept_, *self.coef_]})
+
+
+class RidgeModel(_PenalizedLinear):
     """sklearn Ridge, point = max(0, mu). No intervals."""
 
+    name = "ridge"
 
-class LassoModel:
-    """sklearn Lasso, point = max(0, mu). No intervals. Exposes coefficient path."""
+    def _estimator(self):
+        from sklearn.linear_model import Ridge
+
+        return Ridge(alpha=self.alpha)
+
+
+class LassoModel(_PenalizedLinear):
+    """sklearn Lasso, point = max(0, mu). No intervals. Exposes its coefficients (coef_, coefficient_table)."""
+
+    name = "lasso"
+    MAX_ITER = 100_000
+
+    def _estimator(self):
+        from sklearn.linear_model import Lasso
+
+        return Lasso(alpha=self.alpha, max_iter=self.MAX_ITER)
 
 
 class PoissonModel:
-    """sklearn PoissonRegressor (L2). Intervals from scipy.stats.poisson.ppf."""
+    """sklearn PoissonRegressor (L2), mu = exp(b + x^T w). point = raw_mean = mu (not rounded).
+    Intervals from scipy.stats.poisson.ppf, treating mu as fixed."""
+
+    name = "poisson"
+    MAX_ITER = 10_000
+
+    def __init__(self, alpha: float = 1.0):
+        if not alpha > 0:
+            raise ValueError(f"PoissonModel: alpha must be positive, got {alpha}")
+        self.alpha = float(alpha)
+        self.params = {"alpha": self.alpha}
+
+    def fit(self, X, y, calendar=None) -> "PoissonModel":
+        from sklearn.linear_model import PoissonRegressor
+
+        self.model_ = PoissonRegressor(alpha=self.alpha, max_iter=self.MAX_ITER).fit(
+            np.asarray(X, dtype=float), np.asarray(y, dtype=float))
+        self.coef_ = self.model_.coef_
+        self.intercept_ = float(self.model_.intercept_)
+        return self
+
+    def predict(self, X, calendar=None) -> Forecast:
+        mu = self.model_.predict(np.asarray(X, dtype=float))
+        lower80, upper80 = poisson_interval(mu, 0.80)
+        lower95, upper95 = poisson_interval(mu, 0.95)
+        return Forecast(raw_mean=mu, point=mu.copy(), lower80=lower80, upper80=upper80,
+                        lower95=lower95, upper95=upper95)
 
 
 class BayesianLinearRegression:
@@ -69,7 +172,14 @@ def bayesian_predictive(phi: np.ndarray, m: np.ndarray, S: np.ndarray, sigma2: f
 
 def poisson_interval(mu: np.ndarray, level: float):
     """Central interval from scipy.stats.poisson.ppf at (1-level)/2 and (1+level)/2."""
-    raise NotImplementedError
+    from scipy.stats import poisson
+
+    if not 0 < level < 1:
+        raise ValueError(f"level must be in (0, 1), got {level}")
+    # round: (1 - 0.8) / 2 is 0.09999999999999998 in floating point, and the quantile must be at exactly 0.10
+    lo, hi = round((1 - level) / 2, 12), round((1 + level) / 2, 12)
+    mu = np.asarray(mu, dtype=float)
+    return poisson.ppf(lo, mu), poisson.ppf(hi, mu)
 
 
 def gaussian_interval(mu: np.ndarray, var_total: np.ndarray, level: float):
