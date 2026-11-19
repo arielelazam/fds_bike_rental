@@ -153,7 +153,45 @@ class PoissonModel:
 
 class BayesianLinearRegression:
     """Conjugate Gaussian prior N(0, alpha^-1 I), noise sigma^2.
-    Adds an intercept column of ones to X, then uses the two functions below."""
+    Adds an intercept column of ones to X, then uses the two functions below.
+
+    The prior covers every coefficient, the intercept included (SPEC §5.4). Frozen state: alpha,
+    sigma2, m_ (posterior mean, intercept first) and S_ (posterior covariance).
+    point = max(0, mu_*); the intervals use the raw mu_* and keep negative bounds.
+    """
+
+    name = "bayesian"
+
+    def __init__(self, alpha: float = 1.0, sigma2: float = 1.0):
+        if not (alpha > 0 and sigma2 > 0):
+            raise ValueError(f"BayesianLinearRegression: alpha and sigma2 must be positive, got {alpha}, {sigma2}")
+        self.alpha, self.sigma2 = float(alpha), float(sigma2)
+        self.params = {"alpha": self.alpha, "sigma2": self.sigma2}
+
+    @staticmethod
+    def design(X) -> np.ndarray:
+        """Phi = [1, X]: the intercept column first."""
+        X = np.asarray(X, dtype=float)
+        return np.column_stack([np.ones(len(X)), X])
+
+    def fit(self, X, y, calendar=None) -> "BayesianLinearRegression":
+        self.m_, self.S_ = bayesian_posterior(self.design(X), y, self.alpha, self.sigma2)
+        return self
+
+    def predict(self, X, calendar=None) -> Forecast:
+        mu, var_coef, var_total = bayesian_predictive(self.design(X), self.m_, self.S_, self.sigma2)
+        lower80, upper80 = gaussian_interval(mu, var_total, 0.80)
+        lower95, upper95 = gaussian_interval(mu, var_total, 0.95)
+        return Forecast(raw_mean=mu, point=np.maximum(mu, 0.0),
+                        lower80=lower80, upper80=upper80, lower95=lower95, upper95=upper95,
+                        var_noise=np.full(len(mu), self.sigma2), var_coef=var_coef, var_total=var_total)
+
+    def coefficient_table(self, feature_names) -> pd.DataFrame:
+        """(feature, posterior_mean, posterior_sd) with the intercept first, for the report and screen 2."""
+        if len(feature_names) + 1 != len(self.m_):
+            raise ValueError(f"{len(feature_names)} names for {len(self.m_) - 1} coefficients plus the intercept")
+        return pd.DataFrame({"feature": ["(intercept)", *feature_names], "posterior_mean": self.m_,
+                             "posterior_sd": np.sqrt(np.diag(self.S_))})
 
 
 # ---- Pure math helpers (unit-tested in checks/test_numerical.py) ----
