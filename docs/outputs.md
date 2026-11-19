@@ -121,7 +121,28 @@ Every configuration tried on the validation period, plus the two diagnostic expe
 | `input_set` | `calendar_only` or `full` | — | rows that are not `history` |
 
 The `lasso_path` and `history` rows are diagnostics. They are never used to choose the five models or the
-default (checked in `checks/test_model_selection.py`).
+default (checked in `checks/test_model_selection.py`). Both experiments read only training and validation rows and
+run before the freeze; changing test outcomes leaves every row unchanged (`checks/test_pipeline.py`).
+
+- `lasso_path`: one row per tested Lasso penalty. These are the model-selection fits themselves, not refits, so
+  `val_mae` equals the matching `model_selection` row. The coefficients are in `lasso_path.csv`.
+- `history`: Ridge over the same penalty grid, twice. With `input_set = full` the rows are the model-selection Ridge
+  fits. With `calendar_only` the inputs are hour, weekday, month, holiday and workingday only, through a separate
+  Preprocessor fitted on training. Each set keeps its own best penalty. The summary, including calendar-only MAE minus
+  full MAE, is in the frozen `config.json` → `history_experiment`.
+
+## `lasso_path.csv`
+
+The fitted Lasso coefficients for every tested penalty (PDF p.18), for the Regularisation panel. Each penalty has one
+intercept row, followed by one row per encoded predictor in the Preprocessor's column order.
+
+| Column | Meaning | Units | Empty when |
+| --- | --- | --- | --- |
+| `alpha` | Lasso penalty (scikit-learn `alpha`) | — | never |
+| `term` | `intercept` or `coefficient` | — | never |
+| `feature` | `(intercept)`, or the encoded column name, e.g. `hour=08`, `weekday=3`, `previous_day_count` | — | never |
+| `coefficient` | Fitted value, on the scale of the transformed input (history inputs are standardised; one-hot and 0/1 columns are not) | rentals/hour per unit of input | never |
+| `nonzero` | `|coefficient| > lasso_zero_tolerance` (1e-10). Its sum per penalty is `n_nonzero_coef` in `validation_results.csv` | true/false | intercept rows (not counted) |
 
 ## `config.json` (frozen, in `artifacts/`)
 
@@ -135,6 +156,9 @@ it to disk **before** any test-period score is computed.
 | `selected_validation_mae` | `{model id: validation MAE}` of those configurations |
 | `default_model` | The model with the lowest validation MAE (tie rule: model order, then smaller penalty) |
 | `training_time_definition` | What `train_seconds` in `metrics.csv` measures |
+| `bayesian_sigma2_estimate` | `{value, method, ridge_alpha, fitted_on}`: the observation-noise variance σ² of the Bayesian model, estimated on training hours only (decision 1). Every Bayesian candidate uses it; only α is chosen on validation |
+| `history_experiment` | `{calendar_only, full}`, each with the kept `params`, `val_mae` and `n_hours`, plus `mae_calendar_only_minus_full` (positive = the full inputs had lower validation error) |
+| `lasso_experiment` | `zero_tolerance`, the coefficients file (`lasso_path.csv`), and the note that the intercept is excluded from the non-zero count |
 
 ## `count_distribution.csv`
 

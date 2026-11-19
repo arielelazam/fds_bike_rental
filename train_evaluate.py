@@ -36,6 +36,8 @@ import pandas as pd
 
 MODEL_ORDER = ("baseline", "ridge", "lasso", "poisson", "bayesian")
 SELECTION_COLUMNS = ("experiment", "model", "params", "val_mae", "n_hours")
+# validation_results.csv (PROJECT_PLAN.md §2): n_nonzero_coef only on lasso_path rows, input_set only on history rows
+VALIDATION_COLUMNS = (*SELECTION_COLUMNS, "selected", "n_nonzero_coef", "input_set")
 
 
 class SelectionError(ValueError):
@@ -316,6 +318,81 @@ def _forecast_frame(fc, timestamps, period: str, model: str, actual: np.ndarray)
     return out[list(PREDICTION_COLUMNS)]
 
 
+# ---- diagnostic experiments on validation (tasks 4.4, 4.5; PDF pp.18-19) ----
+#
+# Both run BEFORE the freeze and read only training and validation rows, so no test outcome can reach
+# them. Their rows go into validation_results.csv next to the model_selection rows; they can never
+# become the chosen model (select_configurations only looks at experiment == "model_selection").
+
+LASSO_PATH_FILE = "lasso_path.csv"
+LASSO_PATH_COLUMNS = ("alpha", "term", "feature", "coefficient", "nonzero")
+
+
+def lasso_experiment(selection_rows: list[dict], fitted: dict, feature_names, tol: float):
+    """PDF p.18: for every tested Lasso penalty, its validation MAE and hours (from the model-selection
+    fit, not refitted), the number of non-zero predictor coefficients (|w| > tol, intercept excluded)
+    and every fitted coefficient. Returns (validation rows, lasso_path frame)."""
+    rows, path = [], []
+    for r in selection_rows:
+        if r["model"] != "lasso":
+            continue
+        est = fitted[("lasso", r["params"])]
+        coef = np.asarray(est.coef_, dtype=float)
+        if len(coef) != len(feature_names):
+            raise ValueError(f"lasso has {len(coef)} coefficients for {len(feature_names)} feature names")
+        alpha = float(json.loads(r["params"])["alpha"])
+        nonzero = np.abs(coef) > tol
+        rows.append({**r, "experiment": "lasso_path", "n_nonzero_coef": int(nonzero.sum())})
+        path.append(pd.DataFrame({"alpha": alpha, "term": "intercept", "feature": ["(intercept)"],
+                                  "coefficient": [float(est.intercept_)], "nonzero": [pd.NA]}))
+        path.append(pd.DataFrame({"alpha": alpha, "term": "coefficient", "feature": list(feature_names),
+                                  "coefficient": coef, "nonzero": nonzero}))
+    frame = pd.concat(path, ignore_index=True).sort_values(["alpha"], kind="stable").reset_index(drop=True)
+    return rows, frame[list(LASSO_PATH_COLUMNS)]
+
+
+def history_experiment(config: dict, tk: "Toolkit", raw, y, calendar, is_train, is_val,
+                       selection_rows: list[dict]) -> list[dict]:
+    """PDF p.19: Ridge with calendar inputs only vs the full input set, each tuned separately over the
+    Ridge grid on the same validation hours with the same clipping. The calendar-only variant gets its
+    own training-only Preprocessor; the full variant is the model-selection Ridge (same fits, reused)."""
+    prep = tk.make_preprocessor(False).fit(raw.loc[is_train])
+    Xc, _ = prep.transform(raw)
+    n_val = int(is_val.sum())
+    rows = []
+    for alpha in config["hyperparameter_grids"]["ridge"]["alpha"]:
+        params = json.dumps({"alpha": alpha}, sort_keys=True)
+        est = tk.model_classes["ridge"](alpha=alpha).fit(Xc[is_train], y[is_train], calendar=calendar.loc[is_train])
+        point = est.predict(Xc[is_val], calendar=calendar.loc[is_val]).point
+        rows.append({"experiment": "history", "model": "ridge", "params": params,
+                     "val_mae": float(tk.mae(y[is_val], point)), "n_hours": n_val, "input_set": "calendar_only"})
+    rows += [{**r, "experiment": "history", "input_set": "full"} for r in selection_rows if r["model"] == "ridge"]
+    return rows
+
+
+def mark_experiments(marked: pd.DataFrame, frozen: dict) -> pd.DataFrame:
+    """`selected` for the diagnostic rows: the Lasso penalty chosen in model selection, and the best
+    penalty of each history input set (lower MAE, then smaller alpha: the same tie rule)."""
+    out = marked.copy()
+    lasso = (out["experiment"] == "lasso_path") & (
+        out["params"] == json.dumps(frozen["selected"]["lasso"], sort_keys=True))
+    out.loc[lasso, "selected"] = True
+    for input_set in ("calendar_only", "full"):
+        rows = out[(out["experiment"] == "history") & (out["input_set"] == input_set)]
+        best = min(rows.index, key=lambda i: (float(rows.at[i, "val_mae"]), _penalty_key("ridge", json.loads(rows.at[i, "params"]))))
+        out.at[best, "selected"] = True
+    return out
+
+
+def history_summary(marked: pd.DataFrame) -> dict:
+    """The two-row comparison of PDF p.19, with calendar-only MAE minus full-input MAE (positive = the
+    full inputs had lower validation error). Saved in the frozen config so the app only displays it."""
+    sel = marked[(marked["experiment"] == "history") & marked["selected"]].set_index("input_set")
+    rows = {s: {"params": json.loads(sel.at[s, "params"]), "val_mae": float(sel.at[s, "val_mae"]),
+                "n_hours": int(sel.at[s, "n_hours"])} for s in ("calendar_only", "full")}
+    return {**rows, "mae_calendar_only_minus_full": rows["calendar_only"]["val_mae"] - rows["full"]["val_mae"]}
+
+
 class PipelineBlocked(RuntimeError):
     """A module the pipeline needs is still a stub."""
 
@@ -377,10 +454,19 @@ def run_pipeline(config: dict, out_dir: Path, tk: Toolkit | None = None) -> dict
             point = est.predict(X_va, calendar=c_va).point
             rows.append({"experiment": "model_selection", "model": model, "params": key[1],
                          "val_mae": float(tk.mae(y_va, point)), "n_hours": int(is_val.sum())})
-    validation_results = pd.DataFrame(rows)
+
+    # 4b. diagnostic experiments (PDF pp.18-19), training + validation only
+    lasso_rows, lasso_path = lasso_experiment(rows, fitted, _feature_names, float(config["lasso_zero_tolerance"]))
+    history_rows = history_experiment(config, tk, raw, y, calendar, is_train, is_val, rows)
+    validation_results = pd.DataFrame(rows + lasso_rows + history_rows).reindex(columns=[c for c in VALIDATION_COLUMNS if c != "selected"])
 
     # 5. freeze BEFORE any test row is used
     frozen, marked = freeze_selection(config, validation_results)
+    marked = mark_experiments(marked, frozen)[list(VALIDATION_COLUMNS)]
+    frozen["history_experiment"] = history_summary(marked)
+    frozen["lasso_experiment"] = {"zero_tolerance": float(config["lasso_zero_tolerance"]),
+                                  "coefficients_file": LASSO_PATH_FILE, "intercept_excluded_from_count": True}
+    lasso_path.to_csv(out_dir / LASSO_PATH_FILE, index=False)
     frozen["training_time_definition"] = TRAINING_TIME_DEFINITION
     frozen["bayesian_sigma2_estimate"] = {
         "value": sigma2_base, "method": config["hyperparameter_grids"]["bayesian"]["sigma2"]["method"],

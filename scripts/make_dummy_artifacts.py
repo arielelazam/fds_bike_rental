@@ -37,7 +37,7 @@ PREDICTION_COLUMNS = (
     "timestamp", "period", "model", "raw_mean", "point", "actual", "signed_error", "abs_error",
     "lower80", "upper80", "lower95", "upper95", "var_noise", "var_coef", "var_total",
 )
-VALIDATION_COLUMNS = ("experiment", "model", "params", "val_mae", "n_hours", "selected", "n_nonzero_coef", "input_set")
+VALIDATION_COLUMNS = train_evaluate.VALIDATION_COLUMNS
 DUMMY_SIGMA2_BASE = 9000.0
 
 
@@ -184,6 +184,34 @@ def candidate_grid(config: dict) -> dict[str, list[dict]]:
     return train_evaluate.candidate_grid(config, DUMMY_SIGMA2_BASE)
 
 
+def dummy_feature_names(config: dict) -> list[str]:
+    """The real Preprocessor's column names when data.py/features.py work, else generic placeholders."""
+    try:
+        hourly = data.load_hourly(ROOT / config["data_path"])
+        raw = features.build_raw_features(hourly, hourly.index)
+        train = np.asarray(data.assign_period(hourly.index, config["periods"])) == "train"
+        return features.Preprocessor().fit(raw.loc[train]).transform(raw.iloc[:1])[1]
+    except (NotImplementedError, FileNotFoundError):
+        return [f"x{i:02d}" for i in range(59)]
+
+
+def make_lasso_path(validation: pd.DataFrame, config: dict, rng: np.random.Generator) -> pd.DataFrame:
+    """lasso_path.csv in the real schema, with each penalty's non-zero count matching validation_results."""
+    names = dummy_feature_names(config)
+    tol = float(config["lasso_zero_tolerance"])
+    frames = []
+    for _, row in validation[validation["experiment"] == "lasso_path"].iterrows():
+        alpha = json.loads(row["params"])["alpha"]
+        coef = np.zeros(len(names))
+        keep = rng.choice(len(names), size=int(row["n_nonzero_coef"]), replace=False)
+        coef[keep] = rng.normal(0, 40, size=len(keep)) + np.sign(rng.normal(size=len(keep))) * 2 * tol
+        frames.append(pd.DataFrame({"alpha": alpha, "term": "intercept", "feature": ["(intercept)"],
+                                    "coefficient": [float(rng.uniform(150, 250))], "nonzero": [pd.NA]}))
+        frames.append(pd.DataFrame({"alpha": alpha, "term": "coefficient", "feature": names,
+                                    "coefficient": coef, "nonzero": np.abs(coef) > tol}))
+    return pd.concat(frames, ignore_index=True)[list(train_evaluate.LASSO_PATH_COLUMNS)]
+
+
 def make_validation_results(pred: pd.DataFrame, config: dict, rng: np.random.Generator) -> tuple[pd.DataFrame, dict]:
     """validation_results.csv (PROJECT_PLAN.md §2). The selected candidate of each model gets the
     validation MAE of the dummy predictions; the others get a strictly larger MAE."""
@@ -200,18 +228,21 @@ def make_validation_results(pred: pd.DataFrame, config: dict, rng: np.random.Gen
                          "val_mae": mae, "n_hours": n_val, "selected": i == pick})
     lasso_alphas = sorted(c["alpha"] for c in candidate_grid(config)["lasso"])
     sel_lasso = {r["params"]: r["val_mae"] for r in rows if r["model"] == "lasso"}
-    for k, a in enumerate(lasso_alphas):
+    n_features = len(dummy_feature_names(config))
+    for k, a in enumerate(lasso_alphas):                         # fewer non-zero coefficients as alpha grows
         params = json.dumps({"alpha": a})
         rows.append({"experiment": "lasso_path", "model": "lasso", "params": params, "val_mae": sel_lasso[params],
                      "n_hours": n_val, "selected": selected["lasso"] == {"alpha": a},
-                     "n_nonzero_coef": max(2, 60 - 11 * k)})
-    for input_set, offset in (("calendar_only", 40.0), ("full", 0.0)):
-        alphas = [c["alpha"] for c in candidate_grid(config)["ridge"]]
-        pick = int(rng.integers(len(alphas)))
-        for i, a in enumerate(alphas):
-            mae = val_mae["ridge"] + offset + (0.0 if i == pick else float(rng.uniform(0.5, 10.0)))
-            rows.append({"experiment": "history", "model": "ridge", "params": json.dumps({"alpha": a}), "val_mae": mae,
-                         "n_hours": n_val, "selected": i == pick, "input_set": input_set})
+                     "n_nonzero_coef": max(2, n_features - 9 * k)})
+    # history: like the real pipeline, the "full" rows ARE the model-selection Ridge rows
+    ridge_rows = [r for r in rows if r["experiment"] == "model_selection" and r["model"] == "ridge"]
+    rows += [{**r, "experiment": "history", "input_set": "full"} for r in ridge_rows]
+    alphas = [c["alpha"] for c in candidate_grid(config)["ridge"]]
+    pick = int(rng.integers(len(alphas)))
+    for i, a in enumerate(alphas):
+        mae = val_mae["ridge"] + 40.0 + (0.0 if i == pick else float(rng.uniform(0.5, 10.0)))
+        rows.append({"experiment": "history", "model": "ridge", "params": json.dumps({"alpha": a}), "val_mae": mae,
+                     "n_hours": n_val, "selected": i == pick, "input_set": "calendar_only"})
     df = pd.DataFrame(rows).reindex(columns=VALIDATION_COLUMNS)
     return df, selected
 
@@ -256,6 +287,7 @@ def main() -> None:
     make_coverage(pred).to_csv(args.out / "metrics_coverage.csv", index=False)
     make_residuals_by_hour(pred, default_model).to_csv(args.out / "metrics_residuals_by_hour.csv", index=False)
     validation.to_csv(args.out / "validation_results.csv", index=False)
+    make_lasso_path(validation, config, rng).to_csv(args.out / train_evaluate.LASSO_PATH_FILE, index=False)
     make_data_audit(config, hours).to_csv(args.out / "data_audit.csv", index=False)
     make_count_distribution(hours, config).to_csv(args.out / "count_distribution.csv", index=False)
     inputs = make_inputs(config)
@@ -266,6 +298,9 @@ def main() -> None:
         "selected": selected,
         "default_model": default_model,
         "training_time_definition": "DUMMY: random numbers. The real definition is decided in task 4.8.",
+        "history_experiment": train_evaluate.history_summary(validation),
+        "lasso_experiment": {"zero_tolerance": float(config["lasso_zero_tolerance"]),
+                             "coefficients_file": train_evaluate.LASSO_PATH_FILE, "intercept_excluded_from_count": True},
         "dummy": True,
     }
     (args.out / "config.json").write_text(json.dumps(frozen, indent=2), encoding="utf-8")
