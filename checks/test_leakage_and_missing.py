@@ -12,6 +12,7 @@ import pytest
 
 import data
 import features
+import models
 
 TODO = pytest.mark.skip(reason="TODO — see PROJECT_PLAN.md, milestone M6")
 ROOT = Path(__file__).resolve().parent.parent
@@ -31,9 +32,8 @@ def hours_frame(timestamps, cnts):
 # A forecast for hour t may read calendar facts of t and observations from hours that ENDED before t.
 # The checks run the real chain build_raw_features -> Preprocessor -> model. Preprocessing and models
 # are fitted on hours before the boundary, as in the pipeline, so only the lookup itself is under test.
-# The models are scikit-learn Ridge / PoissonRegressor; once models.py (3.2, 3.3) lands they can be
-# swapped for RidgeModel / PoissonModel without changing the logic: if the input row is identical,
-# no model can change its forecast.
+# The models are models.RidgeModel and models.PoissonModel (3.2, 3.3): the forecast at t is the one the
+# pipeline would produce, so an identical input row must give an identical forecast.
 
 FIT_END = pd.Timestamp("2011-01-15 23:00")           # preprocessing + models fitted up to here
 BOUNDARY_TARGETS = [
@@ -67,11 +67,9 @@ def forecast_chain(hourly, t):
     prep = features.Preprocessor().fit(raw.loc[train])
     X, _ = prep.transform(raw)
     y = hourly.loc[raw.index[train], "cnt"].to_numpy(dtype=float)
-    from sklearn.linear_model import PoissonRegressor, Ridge
-
-    fitted = {"ridge": Ridge(alpha=1.0).fit(X[train], y),
-              "poisson": PoissonRegressor(alpha=0.01, max_iter=1000).fit(X[train], y)}
-    return raw.loc[t], X[-1], {name: float(m.predict(X[-1:])[0]) for name, m in fitted.items()}
+    fitted = {"ridge": models.RidgeModel(alpha=1.0).fit(X[train], y),
+              "poisson": models.PoissonModel(alpha=0.01).fit(X[train], y)}
+    return raw.loc[t], X[-1], {name: float(m.predict(X[-1:]).point[0]) for name, m in fitted.items()}
 
 
 def scramble_from(hourly, t, seed=0):
