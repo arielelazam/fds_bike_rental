@@ -20,6 +20,7 @@ import os
 from dataclasses import dataclass, field
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
@@ -386,7 +387,7 @@ def page_data_overview(art: Artifacts) -> None:
 # ---- Forecast one hour (task 5.3; PDF pp.2, 12 §3, 14 §2, 15) ------------------------------
 #
 # The screen talks to ONE function, `forecast_one_hour`, which hides where the forecast comes from:
-#   * saved model + preprocessing, inputs built at runtime   -> the real path (task 5.3.5, after 2.4/4.6)
+#   * saved model + preprocessing, inputs built at runtime   -> the real path (`runtime_forecast`)
 #   * a DUMMY artifacts folder                               -> read the placeholder row from predictions.csv
 # The file path is refused for any folder without the DUMMY marker, so the submitted app can never
 # show a forecast that was read from a file instead of computed by the loaded model (PDF p.2).
@@ -432,6 +433,123 @@ def forecast_from_placeholder_file(pred: pd.DataFrame, model: str, t: pd.Timesta
     )
 
 
+# -- the real path (5.3.4, 5.3.5): inputs built now, from what was known at the start of hour t ----------
+#
+# The predictor receives ONLY the completed hours t-168h .. t-1h (the longest lag is one week; the 24-hour
+# mean needs t-24h .. t-1h) and the target hour's CALENDAR fields (holiday, workingday). The target's cnt
+# and weather are never passed in, not even as a column the code could read by mistake. The pipeline
+# builds the same inputs from the full series; checks/test_forecast_screen.py shows both agree for every
+# test hour and model (task 5.6), and that the window cannot reach t or later.
+
+HISTORY_WINDOW_HOURS = 168
+CALENDAR_OF_TARGET = ("holiday", "workingday")
+WEEKDAY_NAMES = ("Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday")  # UCI: Sunday = 0
+HISTORY_LABELS = {
+    "previous_hour_count": "Count one hour earlier",
+    "previous_day_count": "Count 24 hours earlier",
+    "previous_week_count": "Count 168 hours earlier",
+    "previous_24_hour_mean": "Mean of previous 24 counts",
+    "previous_hour_temp": "Previous-hour temperature (normalised)",
+    "previous_hour_hum": "Previous-hour humidity (normalised)",
+    "previous_hour_windspeed": "Previous-hour wind speed (normalised)",
+}
+
+
+def known_at_issue_time(hourly: pd.DataFrame, t: pd.Timestamp) -> pd.DataFrame:
+    """The data a forecast issued at the start of hour t may see: completed hours in [t-168h, t-1h] with
+    all their columns, plus a row for t carrying only its calendar fields."""
+    if t not in hourly.index:
+        raise KeyError(f"{t:%Y-%m-%d %H:%M} is not a recorded hour")
+    window = hourly.loc[(hourly.index >= t - pd.Timedelta(hours=HISTORY_WINDOW_HOURS)) & (hourly.index < t)]
+    target_calendar = hourly.loc[[t], list(CALENDAR_OF_TARGET)]
+    return pd.concat([window, target_calendar]).sort_index()
+
+
+def runtime_raw_inputs(hourly: pd.DataFrame, t: pd.Timestamp) -> pd.DataFrame:
+    """One row of raw inputs (values, __source, __missing) for target t, built from `known_at_issue_time`."""
+    import features
+
+    return features.build_raw_features(known_at_issue_time(hourly, t), pd.DatetimeIndex([t], name="timestamp"))
+
+
+def runtime_forecast(prep, fitted: dict, hourly: pd.DataFrame, model: str, t: pd.Timestamp):
+    """(HourForecast, raw input row) from the loaded preprocessing and model. No Streamlit, no outcome."""
+    raw = runtime_raw_inputs(hourly, t)
+    X, _ = prep.transform(raw)
+    fc = fitted[model].predict(X, calendar=raw[["hour", "workingday"]])
+
+    def one(v):
+        return None if v is None else float(np.asarray(v, dtype=float)[0])
+
+    return HourForecast(
+        model=model, timestamp=t, raw_mean=one(fc.raw_mean), point=one(fc.point),
+        lower80=one(fc.lower80), upper80=one(fc.upper80), lower95=one(fc.lower95), upper95=one(fc.upper95),
+        var_noise=one(fc.var_noise), var_coef=one(fc.var_coef), var_total=one(fc.var_total),
+        source=f"computed now by the saved `{MODELS_SUBDIR}/{model}.joblib` from inputs built at runtime",
+    ), raw
+
+
+def inputs_used_table(raw: pd.DataFrame, prep, model: str) -> pd.DataFrame:
+    """PDF p.15 §2 / p.7: each input with its value, source time or calendar origin, missing flag and the
+    training-median replacement. The baseline uses only hour and workingday; the rest is marked Unused."""
+    r = raw.iloc[0]
+    used_by_baseline = {"hour", "workingday"}
+
+    def usage(name: str) -> str:
+        if model != "baseline":
+            return "Used"
+        return "Used (lookup key)" if name in used_by_baseline else "Unused by this model"
+
+    rows = [
+        ("hour", "Hour of day", f"{int(r['hour']):02d}", "calendar of the target hour"),
+        ("weekday", "Weekday (Sunday = 0)", f"{int(r['weekday'])} ({WEEKDAY_NAMES[int(r['weekday'])]})",
+         "calendar of the target hour"),
+        ("month", "Month", f"{int(r['month'])}", "calendar of the target hour"),
+        ("holiday", "Holiday", f"{int(r['holiday'])}", "calendar of the target hour"),
+        ("workingday", "Working day", f"{int(r['workingday'])}", "calendar of the target hour"),
+    ]
+    def given(name: str, value: str) -> str:              # the baseline receives only its two lookup keys
+        return "" if usage(name) == "Unused by this model" else value
+
+    table = [{"Input": label, "Name": name, "Value": value, "Source": source, "Missing": "No",
+              "Training-median replacement": "", "Value given to the model (before scaling)": given(name, value),
+              "Use": usage(name)} for name, label, value, source in rows]
+    filled, _flags = prep.impute(raw)
+    for name, label in HISTORY_LABELS.items():
+        missing = bool(r[f"{name}__missing"])
+        value = r[name]
+        used = float(filled[name].iloc[0])
+        table.append({
+            "Input": label, "Name": name,
+            "Value": "" if missing else f"{float(value):.4f}".rstrip("0").rstrip("."),
+            "Source": str(r[f"{name}__source"]).replace("..", " to "),
+            "Missing": "Yes" if missing else "No",
+            "Training-median replacement": f"{float(prep.medians_[name]):.4f}".rstrip("0").rstrip(".") if missing else "",
+            "Value given to the model (before scaling)": given(name, f"{used:.4f}".rstrip("0").rstrip(".")),
+            "Use": usage(name),
+        })
+    return pd.DataFrame(table)
+
+
+def saved_forecast(pred: pd.DataFrame, model: str, t: pd.Timestamp) -> float | None:
+    """The saved point forecast for the same model/hour, read WITHOUT the outcome columns."""
+    rows = pred.drop(columns=list(OUTCOME_COLUMNS))
+    hit = rows.loc[(rows["period"] == "test") & (rows["model"] == model) & (rows["timestamp"] == t), "point"]
+    return None if hit.empty else float(hit.iloc[0])
+
+
+MODELS_SUBDIR = "models"
+
+
+@st.cache_resource(show_spinner="Loading the saved models…", max_entries=2)
+def load_frozen_objects(models_dir: str, signature: tuple):
+    """(preprocessor, {model: fitted model}, manifest), loaded once, exactly as train_evaluate saved them."""
+    import features
+    import train_evaluate
+
+    return train_evaluate.load_frozen_models(Path(models_dir), features.Preprocessor.load)
+
+
 def forecast_one_hour(art: Artifacts, model: str, t: pd.Timestamp) -> tuple[HourForecast | None, str | None]:
     """Return (forecast, None) or (None, message). Never returns a made-up number."""
     if art.is_dummy:
@@ -439,8 +557,18 @@ def forecast_one_hour(art: Artifacts, model: str, t: pd.Timestamp) -> tuple[Hour
         return (fc, None) if fc else (None, f"No placeholder forecast for {MODEL_LABELS[model]} at {t:%Y-%m-%d %H:%M}.")
     if not art.models_available:
         return None, ("Saved models were not found in `models/`, so no forecast can be computed. "
-                      "Run `python train_evaluate.py --config config.json` (task 4.6).")
-    return None, "Runtime forecasting from the saved models is not wired yet (task 5.3.5, after 2.4 and 4.6)."
+                      "Run `python train_evaluate.py --config config.json`.")
+    csv = ROOT / art.config.get("data_path", "data/raw/hour.csv")
+    if not csv.is_file():
+        return None, (f"`{art.config.get('data_path')}` was not found, so the inputs cannot be built. "
+                      "Download it with `python scripts/download_data.py`.")
+    try:
+        prep, fitted, _ = load_frozen_objects(str(art.directory / MODELS_SUBDIR), _dir_signature(art.directory))
+        hourly = load_source_data(str(csv), csv.stat().st_mtime)
+        fc, _raw = runtime_forecast(prep, fitted, hourly, model, t)
+    except Exception as exc:  # a broken artifact must give a message, never a number
+        return None, f"The forecast could not be computed: {type(exc).__name__}: {exc}"
+    return fc, None
 
 
 def recorded_count(art: Artifacts, t: pd.Timestamp) -> int | None:
@@ -448,6 +576,34 @@ def recorded_count(art: Artifacts, t: pd.Timestamp) -> int | None:
     pred = art.tables["predictions"]
     hit = pred.loc[(pred["period"] == "test") & (pred["timestamp"] == t), "actual"]
     return None if hit.empty else int(hit.iloc[0])
+
+
+def _inputs_used_section(art: Artifacts, model: str, t: pd.Timestamp) -> None:
+    if art.is_dummy or not art.models_available:
+        st.info("The Inputs used table needs the saved preprocessing, so it is shown with real artifacts only.")
+        return
+    csv = ROOT / art.config.get("data_path", "data/raw/hour.csv")
+    prep, fitted, _ = load_frozen_objects(str(art.directory / MODELS_SUBDIR), _dir_signature(art.directory))
+    raw = runtime_raw_inputs(load_source_data(str(csv), csv.stat().st_mtime), t)
+    table = inputs_used_table(raw, prep, model)
+    st.dataframe(table, hide_index=True, key="fc_inputs_used")
+    n_missing = int((table["Missing"] == "Yes").sum())
+    st.caption("Calendar inputs describe the target hour and are known in advance. History inputs come only from "
+               f"hours that ended before {t:%H:%M} (window {t - pd.Timedelta(hours=HISTORY_WINDOW_HOURS):%Y-%m-%d %H:%M}"
+               f" to {t - pd.Timedelta(hours=1):%Y-%m-%d %H:%M}); this hour's own count and weather are not read. "
+               + (f"{n_missing} history input(s) missing: the model received the training median and a missing "
+                  "flag set to 1." if n_missing else "No history input is missing for this hour."))
+    if model == "baseline":
+        base = fitted["baseline"]
+        key = (int(raw["hour"].iloc[0]), int(raw["workingday"].iloc[0]))
+        hit = base.table_[(base.table_["hour"] == key[0]) & (base.table_["workingday"] == key[1])]
+        label = f"({key[0]:02d}:00, {'working day' if key[1] else 'weekend/holiday'})"
+        if hit.empty:
+            st.caption(f"Baseline lookup: {label} never occurred in training, so the forecast is the overall "
+                       f"training mean {base.overall_mean_:.2f}.")
+        else:
+            st.caption(f"Baseline lookup: training mean for {label} = {float(hit['mean'].iloc[0]):.2f} rentals, "
+                       f"from n = {int(hit['n'].iloc[0])} training hours.")
 
 
 def observed_test_hours(pred: pd.DataFrame) -> pd.DatetimeIndex:
@@ -512,8 +668,11 @@ def page_forecast(art: Artifacts) -> None:
 
     # -- 5.3.2 the forecast ----------------------------------------------------------------
     settings = format_params(json.dumps(art.config.get("selected", {}).get(model, {})))
-    st.markdown(f"**{MODEL_LABELS[model]}** · setting: `{settings}` · target hour "
-                f"**{t:%Y-%m-%d %H:%M}–{t:%H}:59** ({t:%A}) · {period_label(art.config, 'test')}")
+    reference = art.config.get("model_files", {}).get("models", {}).get(model)
+    default_note = " (default model)" if model == art.config.get("default_model") else ""
+    st.markdown(f"**{MODEL_LABELS[model]}**{default_note} · setting: `{settings}`"
+                + (f" · model file `{reference}`" if reference else "")
+                + f" · target hour **{t:%Y-%m-%d %H:%M}–{t:%H}:59** ({t:%A}) · {period_label(art.config, 'test')}")
     m1, m2 = st.columns(2)
     m1.metric("Point forecast (rentals in this hour)", f"{fc.point:.2f}")
     m2.metric("Raw model mean", f"{fc.raw_mean:.4f}",
@@ -540,9 +699,20 @@ def page_forecast(art: Artifacts) -> None:
         v3.metric("Total predictive variance v*", f"{fc.var_total:.2f}")
 
     st.markdown("**Inputs used**")
-    st.info("The Inputs used table (value, source time, missing flag, training-median replacement) arrives with "
-            "task 5.3.4, once `features.build_raw_features` (2.2–2.4) exists.")
-    st.caption(f"Forecast source: {fc.source}")
+    _inputs_used_section(art, model, t)
+
+    saved = None if art.is_dummy else saved_forecast(art.tables["predictions"], model, t)
+    if saved is not None:
+        tol = float(art.config.get("prediction_tolerance", 1e-6))
+        gap = abs(saved - fc.point)
+        if gap <= tol:
+            st.caption(f"Forecast source: {fc.source}. Agrees with the saved forecast in `predictions.csv` "
+                       f"(|difference| = {gap:.1e}, tolerance {tol:g}).")
+        else:
+            st.error(f"The runtime forecast differs from the saved one in `predictions.csv` by {gap:.3g} "
+                     f"(tolerance {tol:g}). The saved models and results are out of step; regenerate them.")
+    else:
+        st.caption(f"Forecast source: {fc.source}")
 
     # -- 5.3.3 reveal -----------------------------------------------------------------------
     if st.session_state.get("fc_revealed"):
