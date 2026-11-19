@@ -198,6 +198,27 @@ def make_validation_results(pred: pd.DataFrame, config: dict, rng: np.random.Gen
     return df, selected
 
 
+def make_inputs(config: dict) -> pd.DataFrame | None:
+    """inputs.csv built with the REAL data/features code and the pipeline's own inputs_table, so the
+    columns are exactly those of the real file. Returns None until data.py and features.py are
+    implemented (or without hour.csv); the app then shows its "file missing" message for that panel."""
+    import sys
+
+    sys.path.insert(0, str(ROOT))
+    import data
+    import features
+    import train_evaluate
+
+    try:
+        hourly = data.load_hourly(ROOT / config["data_path"])
+        raw = features.build_raw_features(hourly, hourly.index)
+        period = pd.Series(np.asarray(data.assign_period(hourly.index, config["periods"])), index=hourly.index)
+        prep = features.Preprocessor().fit(raw.loc[(period == "train").to_numpy()])
+    except (NotImplementedError, FileNotFoundError):
+        return None
+    return train_evaluate.inputs_table(raw, prep, period, period.isin(["validation", "test"]).to_numpy())
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--config", default=ROOT / "config.json", type=Path)
@@ -224,6 +245,9 @@ def main() -> None:
     make_coverage(pred).to_csv(args.out / "metrics_coverage.csv", index=False)
     make_residuals_by_hour(pred, default_model).to_csv(args.out / "metrics_residuals_by_hour.csv", index=False)
     validation.to_csv(args.out / "validation_results.csv", index=False)
+    inputs = make_inputs(config)
+    if inputs is not None:
+        inputs.to_csv(args.out / "inputs.csv", index=False)
     frozen = {
         **config,
         "selected": selected,
@@ -236,6 +260,8 @@ def main() -> None:
 
     source = "hour.csv" if (ROOT / config["data_path"]).is_file() else "synthetic hours (hour.csv not found)"
     print(f"Wrote {len(pred):,} prediction rows from {source} to {args.out} (default model: {default_model})")
+    if inputs is None:
+        print("inputs.csv skipped: needs data.load_hourly, features.build_raw_features and features.Preprocessor")
 
 
 if __name__ == "__main__":
