@@ -394,17 +394,34 @@ def test_pipeline_output_loads_in_the_dashboard(run, monkeypatch):
     np.testing.assert_array_equal(shown["MAE"].to_numpy(), saved.loc[list(te.MODEL_ORDER), "mae"].to_numpy())
 
 
-def test_real_entry_point_reports_what_blocks_it(monkeypatch):
-    """Until data/features/models/metrics are implemented, `python train_evaluate.py` must stop with a
-    clear message, not a traceback in the middle of the run."""
-    import data
+class EmptyModel:
+    """What a model class looks like in models.py before it is written: no constructor args, no fit."""
 
-    try:
-        data.load_hourly(ROOT / CONFIG["data_path"])
-    except NotImplementedError:
-        pass
-    else:
-        pytest.skip("data.load_hourly is implemented; the blocked-message check no longer applies")
+
+def test_stub_model_class_stops_the_pipeline_before_any_work(hourly, tmp_path):
+    tk = stand_in_toolkit(hourly)
+    tk.model_classes = {**tk.model_classes, "ridge": EmptyModel}
+    with pytest.raises(te.PipelineBlocked, match="EmptyModel has no fit/predict"):
+        te.run_pipeline(CONFIG, tmp_path / "out", tk)
+    assert not (tmp_path / "out").exists()
+
+
+def _stub_stage():
+    raise NotImplementedError
+
+
+@pytest.mark.parametrize(("failure", "expected"), [
+    (te.PipelineBlocked("models.RidgeModel has no fit/predict yet"), "models.RidgeModel has no fit/predict"),
+    (NotImplementedError(), "_stub_stage is not implemented"),
+])
+def test_entry_point_turns_a_blocked_stage_into_a_clear_exit(failure, expected, monkeypatch):
+    """`python train_evaluate.py` must stop with one clear line, not a traceback in the middle of the run."""
+    def blocked(config, out_dir):
+        if isinstance(failure, NotImplementedError):
+            _stub_stage()
+        raise failure
+
+    monkeypatch.setattr(te, "run_pipeline", blocked)
     monkeypatch.setattr("sys.argv", ["train_evaluate.py", "--config", str(ROOT / "config.json")])
-    with pytest.raises(SystemExit, match="Pipeline blocked"):
+    with pytest.raises(SystemExit, match=f"Pipeline blocked: .*{expected}"):
         te.main()
