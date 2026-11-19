@@ -1,0 +1,206 @@
+{
+  "data_path": "data/raw/hour.csv",
+  "output_dir": "artifacts",
+  "random_seed": 42,
+  "periods": {
+    "train": {
+      "start": "2011-01-01 00:00",
+      "end": "2012-04-30 23:00"
+    },
+    "validation": {
+      "start": "2012-05-01 00:00",
+      "end": "2012-07-31 23:00"
+    },
+    "test": {
+      "start": "2012-08-01 00:00",
+      "end": "2012-12-31 23:00"
+    }
+  },
+  "target": "cnt",
+  "excluded_columns": [
+    "instant",
+    "casual",
+    "registered"
+  ],
+  "calendar_features": {
+    "categorical": [
+      "hour",
+      "weekday",
+      "month"
+    ],
+    "binary": [
+      "holiday",
+      "workingday"
+    ],
+    "weekday_convention": "Sunday=0 ... Saturday=6 (UCI convention)"
+  },
+  "history_features": {
+    "previous_hour_count": {
+      "column": "cnt",
+      "lag_hours": 1
+    },
+    "previous_day_count": {
+      "column": "cnt",
+      "lag_hours": 24
+    },
+    "previous_week_count": {
+      "column": "cnt",
+      "lag_hours": 168
+    },
+    "previous_24_hour_mean": {
+      "column": "cnt",
+      "window_hours": 24,
+      "require_complete": true
+    },
+    "previous_hour_temp": {
+      "column": "temp",
+      "lag_hours": 1
+    },
+    "previous_hour_hum": {
+      "column": "hum",
+      "lag_hours": 1
+    },
+    "previous_hour_windspeed": {
+      "column": "windspeed",
+      "lag_hours": 1
+    }
+  },
+  "hyperparameter_grids": {
+    "ridge": {
+      "alpha": [
+        0.01,
+        0.1,
+        1.0,
+        10.0,
+        100.0
+      ]
+    },
+    "lasso": {
+      "alpha": [
+        0.001,
+        0.01,
+        0.1,
+        0.5,
+        1.0,
+        5.0,
+        10.0
+      ]
+    },
+    "poisson": {
+      "alpha": [
+        1e-05,
+        0.0001,
+        0.001,
+        0.01,
+        0.1
+      ]
+    },
+    "bayesian": {
+      "alpha": [
+        0.0001,
+        0.001,
+        0.01,
+        0.1,
+        1.0
+      ],
+      "sigma2": {
+        "method": "ridge_train_residual_variance",
+        "ridge_alpha": 1.0,
+        "note": "sigma2 is ESTIMATED from training data only (PDF p.11 allows 'estimate their values from training data'): the variance (ddof=0) of the training residuals of a Ridge fitted on training hours with the FIXED alpha above, not the validation-selected one. Only alpha (prior precision) is chosen by validation MAE. sigma2 is not searched by MAE because the posterior mean depends on alpha and sigma2 only through alpha*sigma2, so MAE cannot identify the noise variance (decision 1, revised 2026-11-19)."
+      }
+    }
+  },
+  "interval_levels": [
+    0.8,
+    0.95
+  ],
+  "tie_break_rule": "lowest validation MAE; ties broken by model order [baseline, ridge, lasso, poisson, bayesian], then smaller penalty (bayesian: smaller alpha, then smaller sigma2)",
+  "prediction_tolerance": 1e-06,
+  "preprocessing": {
+    "zero_std_rule": "if a numeric column has training std == 0, use std = 1 (centre only, no division)",
+    "unknown_category_rule": "OneHotEncoder(handle_unknown='ignore'): a category unseen in training gets all-zero one-hot columns"
+  },
+  "count_histogram": {
+    "n_bins": 20,
+    "upper_quantile": 0.99,
+    "rule": "edges fitted on training cnt only: 20 equal-width bins from 0 to the training 99th percentile, left-closed [a, b), plus one overflow bin [p99, +inf); every count lands in exactly one bin"
+  },
+  "data_quality": {
+    "duplicate_rule": "after the invalid-target filter, keep the first occurrence of a timestamp in file order; drop the rest and record count + reason in data_audit.csv",
+    "invalid_target_rule": "drop rows whose cnt is missing, non-finite, negative or non-integer (applied before the duplicate rule); record count + reason in data_audit.csv",
+    "missing_hours_rule": "never create target rows for missing hours; they are excluded from scoring"
+  },
+  "lasso_zero_tolerance": 1e-10,
+  "frozen_config_path": "artifacts/config.json",
+  "selected": {
+    "baseline": {},
+    "ridge": {
+      "alpha": 0.01
+    },
+    "lasso": {
+      "alpha": 0.001
+    },
+    "poisson": {
+      "alpha": 1e-05
+    },
+    "bayesian": {
+      "alpha": 0.0001,
+      "sigma2": 2349.132947840213
+    }
+  },
+  "selected_validation_mae": {
+    "baseline": 123.8847056235566,
+    "ridge": 50.228369048151315,
+    "lasso": 50.23125422254626,
+    "poisson": 83.96069485489802,
+    "bayesian": 50.230174357000905
+  },
+  "default_model": "ridge",
+  "history_experiment": {
+    "calendar_only": {
+      "params": {
+        "alpha": 0.01
+      },
+      "val_mae": 115.1690098354398,
+      "n_hours": 2208
+    },
+    "full": {
+      "params": {
+        "alpha": 0.01
+      },
+      "val_mae": 50.228369048151315,
+      "n_hours": 2208
+    },
+    "mae_calendar_only_minus_full": 64.94064078728849
+  },
+  "lasso_experiment": {
+    "zero_tolerance": 1e-10,
+    "coefficients_file": "lasso_path.csv",
+    "intercept_excluded_from_count": true
+  },
+  "training_time_definition": "seconds to fit the Preprocessor on training hours plus seconds to fit the selected configuration on training hours (wall clock, perf_counter). Excludes data loading, feature construction, the other candidates of the validation search and prediction.",
+  "model_files": {
+    "preprocessor": "models/preprocessor.joblib",
+    "models": {
+      "baseline": "models/baseline.joblib",
+      "ridge": "models/ridge.joblib",
+      "lasso": "models/lasso.joblib",
+      "poisson": "models/poisson.joblib",
+      "bayesian": "models/bayesian.joblib"
+    },
+    "manifest": "models/manifest.json",
+    "readable": {
+      "preprocessing": "models/preprocessing.json",
+      "baseline_table": "models/baseline_table.csv",
+      "coefficients": "models/coefficients.csv",
+      "bayesian_posterior_mean": "models/bayesian_posterior_mean.csv",
+      "bayesian_posterior_cov": "models/bayesian_posterior_cov.csv"
+    }
+  },
+  "bayesian_sigma2_estimate": {
+    "value": 2349.132947840213,
+    "method": "ridge_train_residual_variance",
+    "ridge_alpha": 1.0,
+    "fitted_on": "training hours only"
+  }
+}
