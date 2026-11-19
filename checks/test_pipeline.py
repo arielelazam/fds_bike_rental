@@ -74,10 +74,13 @@ class StandInPreprocessor:
 
     def transform(self, raw):
         hour = np.eye(24)[raw["hour"].to_numpy()]
+        names = [f"hour={h:02d}" for h in range(24)] + ["workingday"]
+        if not self.use_history:                                 # "Calendar only" (history experiment)
+            return np.column_stack([hour, raw["workingday"]]), names
         prev = raw["previous_hour_count"].fillna(self.median).to_numpy()
         X = np.column_stack([hour, raw["workingday"], (prev - self.mean) / self.std,
                              raw["previous_hour_count__missing"].astype(float)])
-        return X, [f"hour={h:02d}" for h in range(24)] + ["workingday", "previous_hour_count", "flag"]
+        return X, names + ["previous_hour_count", "flag"]
 
     def impute(self, raw):
         """Same contract as features.Preprocessor.impute: (unscaled values after imputation, flags)."""
@@ -118,6 +121,7 @@ class StandInLinear:
     def fit(self, X, y, calendar=None):
         FIT_LOG["models"].append((self.kind, len(y)))
         self.m = Ridge(alpha=self.alpha).fit(X, y)
+        self.coef_, self.intercept_ = self.m.coef_, float(self.m.intercept_)
         return self
 
     def predict(self, X, calendar=None):
@@ -229,13 +233,74 @@ def test_bayesian_candidates_share_the_training_sigma2_estimate(run):
     assert estimate["fitted_on"] == "training hours only"
 
 
+def test_lasso_experiment_counts_nonzero_coefficients_without_the_intercept(run):
+    """PDF p.18: every tested penalty with MAE, hours, its coefficients and the non-zero count."""
+    vr = pd.read_csv(run["out"] / "validation_results.csv", float_precision="round_trip")
+    path = pd.read_csv(run["out"] / "lasso_path.csv", float_precision="round_trip")
+    names = json.loads((run["out"] / "models" / "manifest.json").read_text(encoding="utf-8"))["feature_names"]
+    tol = CONFIG["lasso_zero_tolerance"]
+    exp = vr[vr["experiment"] == "lasso_path"].copy()
+    exp["alpha"] = exp["params"].map(lambda p: json.loads(p)["alpha"])
+    assert sorted(exp["alpha"]) == sorted(CONFIG["hyperparameter_grids"]["lasso"]["alpha"])
+    sel = vr[(vr["experiment"] == "model_selection") & (vr["model"] == "lasso")].set_index("params")["val_mae"]
+    for _, row in exp.iterrows():
+        assert row["val_mae"] == sel[row["params"]]          # the same fit, not a refit
+        rows = path[path["alpha"] == row["alpha"]]
+        intercept, coefs = rows[rows["term"] == "intercept"], rows[rows["term"] == "coefficient"]
+        assert len(intercept) == 1 and intercept["nonzero"].isna().all()
+        assert coefs["feature"].tolist() == names
+        assert row["n_nonzero_coef"] == int((coefs["coefficient"].abs() > tol).sum()) == int(coefs["nonzero"].sum())
+    chosen = exp[exp["selected"]]
+    assert len(chosen) == 1 and json.loads(chosen["params"].iloc[0]) == run["frozen"]["selected"]["lasso"]
+    assert run["frozen"]["lasso_experiment"]["zero_tolerance"] == tol
+
+
+def test_history_experiment_tunes_each_input_set_separately(run):
+    """PDF p.19: calendar-only vs full Ridge, >= 3 penalties each, best per set, difference saved."""
+    vr = pd.read_csv(run["out"] / "validation_results.csv", float_precision="round_trip")
+    hist = vr[vr["experiment"] == "history"]
+    alphas = sorted(CONFIG["hyperparameter_grids"]["ridge"]["alpha"])
+    assert len(alphas) >= 3
+    for input_set in ("calendar_only", "full"):
+        part = hist[hist["input_set"] == input_set]
+        assert sorted(json.loads(p)["alpha"] for p in part["params"]) == alphas
+        assert part["selected"].sum() == 1
+        assert part.loc[part["selected"], "val_mae"].iloc[0] == part["val_mae"].min()
+    full = hist[hist["input_set"] == "full"].set_index("params")["val_mae"]
+    ridge = vr[(vr["experiment"] == "model_selection") & (vr["model"] == "ridge")].set_index("params")["val_mae"]
+    pd.testing.assert_series_equal(full.sort_index(), ridge.sort_index())   # full = the principal Ridge fits
+    cal = hist[hist["input_set"] == "calendar_only"]["val_mae"]
+    assert not np.allclose(sorted(cal), sorted(full))                       # a genuinely different input set
+    summary = run["frozen"]["history_experiment"]
+    assert summary["full"]["params"] == run["frozen"]["selected"]["ridge"]
+    assert summary["mae_calendar_only_minus_full"] == summary["calendar_only"]["val_mae"] - summary["full"]["val_mae"]
+    assert summary["calendar_only"]["n_hours"] == summary["full"]["n_hours"]
+
+
+def test_calendar_only_variant_gets_its_own_calendar_only_preprocessor(hourly, tmp_path):
+    flags = []
+    tk = stand_in_toolkit(hourly)
+    make = tk.make_preprocessor
+
+    def recording(use_history=True):
+        flags.append(use_history)
+        return make(use_history)
+
+    tk.make_preprocessor = recording
+    te.run_pipeline(CONFIG, tmp_path, tk)
+    assert flags == [True, False]
+
+
 def test_validation_results_hold_every_candidate_of_the_grid(run):
     vr = pd.read_csv(run["out"] / "validation_results.csv")
     grid = te.candidate_grid(CONFIG, sigma2_base=1.0)
-    assert len(vr) == sum(len(c) for c in grid.values())
-    assert vr.groupby("model").size().to_dict() == {m: len(c) for m, c in grid.items()}
-    assert vr["selected"].sum() == len(te.MODEL_ORDER)
-    assert vr["n_hours"].nunique() == 1                               # same validation hours for all
+    assert list(vr.columns) == list(te.VALIDATION_COLUMNS)
+    sel = vr[vr["experiment"] == "model_selection"]
+    assert len(sel) == sum(len(c) for c in grid.values())
+    assert sel.groupby("model").size().to_dict() == {m: len(c) for m, c in grid.items()}
+    assert sel["selected"].sum() == len(te.MODEL_ORDER)
+    assert vr["n_hours"].nunique() == 1                 # every row, experiments included: the same validation hours
+    assert set(vr["experiment"]) == {"model_selection", "lasso_path", "history"}
 
 
 def test_prediction_rows_carry_outcome_and_consistent_errors(run, hourly):
@@ -445,10 +510,11 @@ def test_pipeline_stops_when_a_reloaded_model_differs(hourly, tmp_path):
 
 
 def test_preprocessor_and_candidates_see_training_rows_only(run, hourly):
-    (fit_index,) = run["log"]["preprocessor"]
-    assert train_mask(fit_index).all()
+    fits = run["log"]["preprocessor"]                  # full inputs + calendar-only (history experiment)
+    assert len(fits) == 2
     n_train = int(train_mask(hourly.index).sum())
-    assert len(fit_index) == n_train
+    for fit_index in fits:
+        assert train_mask(fit_index).all() and len(fit_index) == n_train
     assert run["log"]["models"] and all(n == n_train for _, n in run["log"]["models"])
 
 
@@ -479,6 +545,10 @@ def test_changing_test_outcomes_does_not_change_any_choice(run, hourly, tmp_path
     a = pd.read_csv(run["out"] / "validation_results.csv", float_precision="round_trip")
     b = pd.read_csv(tmp_path / "validation_results.csv", float_precision="round_trip")
     pd.testing.assert_frame_equal(a, b, check_exact=True)
+    for name in ("lasso_path.csv",):                     # the two validation experiments, PDF p.19 §1
+        pd.testing.assert_frame_equal(pd.read_csv(run["out"] / name, float_precision="round_trip"),
+                                      pd.read_csv(tmp_path / name, float_precision="round_trip"), check_exact=True)
+    assert frozen["history_experiment"] == run["frozen"]["history_experiment"]
 
 
 # ------------------------------------------------------------------ integration with the dashboard
