@@ -125,7 +125,8 @@ def require_frozen(frozen: dict) -> None:
 #   3. Preprocessor.fit on TRAINING rows only; transform every row
 #   4. every candidate: fit on TRAINING rows, score MAE on VALIDATION rows -> validation_results.csv
 #   5. freeze_selection -> artifacts/config.json written to disk BEFORE anything touches test rows;
-#      save Preprocessor + selected models to models/, reload them, verify they reproduce memory
+#      save Preprocessor + selected models to models/, reload them, verify they reproduce memory;
+#      the inputs of every validation/test hour, read through the reloaded Preprocessor -> inputs.csv
 #   6. require_frozen, then replay validation + test with the RELOADED models (outcome attached
 #      after predicting)                  -> predictions.csv, metrics.csv,
 #                                            metrics_coverage.csv, metrics_residuals_by_hour.csv
@@ -241,6 +242,34 @@ def estimate_sigma2_base(config: dict, tk: Toolkit, X_train, y_train, cal_train)
     return float(np.var(resid))
 
 
+INPUTS_FILE = "inputs.csv"
+MISSING_SUFFIX, SOURCE_SUFFIX, USED_SUFFIX = "__missing", "__source", "__used"
+
+
+def inputs_table(raw: pd.DataFrame, prep, period: pd.Series, keep: np.ndarray) -> pd.DataFrame:
+    """inputs.csv: what each validation/test forecast was built from, for the row detail of the
+    largest errors (PDF p.21) and for chapter 4. One row per hour, no outcome column.
+
+    Calendar inputs first, then for every history input (a column with a `__missing` companion):
+    the looked-up value (empty when missing), `__source` when features.py provides it, `__missing`,
+    and `__used`, the value the model received before scaling (the training median when missing),
+    taken from `prep.impute(raw) -> (filled, flags)` of the frozen Preprocessor."""
+    rows = raw.loc[keep]
+    history = [c[: -len(MISSING_SUFFIX)] for c in rows.columns if c.endswith(MISSING_SUFFIX)]
+    calendar = [c for c in rows.columns if "__" not in c and c not in history]
+    used, _flags = prep.impute(rows)
+    out = pd.DataFrame({"timestamp": rows.index, "period": np.asarray(period)[keep]})
+    for c in calendar:
+        out[c] = rows[c].to_numpy()
+    for name in history:
+        out[name] = rows[name].to_numpy(dtype=float)
+        if name + SOURCE_SUFFIX in rows:
+            out[name + SOURCE_SUFFIX] = rows[name + SOURCE_SUFFIX].to_numpy()
+        out[name + MISSING_SUFFIX] = rows[name + MISSING_SUFFIX].to_numpy(dtype=bool)
+        out[name + USED_SUFFIX] = used[name].to_numpy(dtype=float)
+    return out
+
+
 def _forecast_frame(fc, timestamps, period: str, model: str, actual: np.ndarray) -> pd.DataFrame:
     """Rows in the predictions.csv schema. `actual` is attached only here, after predicting."""
     out = pd.DataFrame({"timestamp": timestamps, "period": period, "model": model,
@@ -326,6 +355,7 @@ def run_pipeline(config: dict, out_dir: Path, tk: Toolkit | None = None) -> dict
     prep_r, models_r, _ = load_frozen_models(out_dir / MODELS_DIR, tk.load_preprocessor)
     X_r, _ = prep_r.transform(raw)
     verify_reload(X, X_r, chosen, models_r, calendar, float(frozen["prediction_tolerance"]))
+    inputs_table(raw, prep_r, period, is_val | is_test).to_csv(out_dir / INPUTS_FILE, index=False)
 
     # 6. replay validation + test with the reloaded frozen objects
     return _replay_and_score(frozen, out_dir, tk, models_r, fit_seconds, prep_seconds,

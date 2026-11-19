@@ -45,6 +45,25 @@ Notes:
 - Bayesian endpoints use the **raw** mean and are **not** clipped. Negative lower endpoints are kept as they are,
   in this file, in the coverage audit and in the app.
 
+## `inputs.csv`
+
+One row per **recorded validation/test hour**: what every forecast for that hour was built from. These are the same
+hours as `predictions.csv`, which you join on `timestamp`. There is no outcome column, so the file can be shown
+next to a forecast without revealing `cnt`. Used for the row detail of the largest errors (PDF p.21) and for
+chapter 4.
+
+| Column | Meaning | Units | Empty when |
+| --- | --- | --- | --- |
+| `timestamp`, `period` | As in `predictions.csv` | — | never |
+| `hour`, `weekday`, `month` | Calendar of the target hour. `weekday` uses the UCI convention, Sunday = 0 | — | never |
+| `holiday`, `workingday` | 0/1 flags of the target hour, from its own row (known in advance) | — | never |
+| `<input>` | Looked-up value of a history input, e.g. `previous_day_count`. The 7 inputs are listed in `features.HISTORY_FEATURES` | rentals/hour, or the UCI weather scale | the source hour is missing (or, for `previous_24_hour_mean`, any of its 24 hours) |
+| `<input>__source` | The timestamp that was looked up, `YYYY-MM-DD HH:MM`, or `start..end` for the 24-hour mean. Filled even when the value is missing | — | never |
+| `<input>__missing` | `True` when the value was not available | — | never |
+| `<input>__used` | Value the model received **before scaling**: the looked-up value, or the **training median** when missing | as `<input>` | never |
+
+Baseline does not use the history inputs. The app labels them `Unused` for that model.
+
 ## `metrics.csv`
 
 One row per model, scored on **all recorded test hours** (the same hours for every model).
