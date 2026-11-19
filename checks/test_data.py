@@ -46,7 +46,7 @@ def test_duplicate_keeps_first_occurrence_in_file_order():
     assert reasons == [data.REASON_DUPLICATE]
 
 
-@pytest.mark.parametrize("bad", [-1, 2.5, np.nan, "x"])
+@pytest.mark.parametrize("bad", [-1, 2.5, np.nan, "x", np.inf, "inf", "1e400"])
 def test_invalid_target_rows_are_dropped(bad):
     df = data.clean_hourly(raw_frame([0, 1, 2], [5, bad, 7]))
     assert pd.Timestamp("2011-01-01 01:00") not in df.index

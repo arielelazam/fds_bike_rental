@@ -149,7 +149,7 @@ the earliest period start to the latest period end (PDF p.4, p.22).
 | `observed_hours` | Hours that have a valid row after cleaning |
 | `missing_hours` | `expected_hours - observed_hours`: hours with no valid row. No row is ever created for them, and they are never scored |
 | `duplicate_rows` | Extra rows dropped because their timestamp was already seen (the first occurrence in file order is kept) |
-| `excluded_rows` | Rows dropped because `cnt` was missing, negative or non-integer |
+| `excluded_rows` | Rows dropped because `cnt` was missing, non-finite, negative or non-integer |
 | `exclusion_reasons` | `reason: count` for every dropped row in the period, separated by `;`. Empty when nothing was dropped |
 
 Rows are cleaned in this order: invalid target first, then duplicates, so a valid row is never dropped in favour of
