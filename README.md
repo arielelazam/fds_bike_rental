@@ -7,8 +7,10 @@ you pick a test hour, get the forecast that could have been made at that moment,
 
 Final project for *Foundations of Data Science*.
 
-- Specification: [docs/SPEC.md](docs/SPEC.md)
+- Assignment (the source of truth): [docs/FoDS_Final_Project_B_Classical.pdf](docs/FoDS_Final_Project_B_Classical.pdf).
+  [docs/SPEC.md](docs/SPEC.md) is a partial Hebrew translation; where they differ, the PDF wins.
 - Work plan, task split and Git workflow: [PROJECT_PLAN.md](PROJECT_PLAN.md)
+- Working rules for AI coding assistants (and for us): [AGENTS.md](AGENTS.md)
 
 **Python:** 3.11–3.13 (developed on 3.13)
 
