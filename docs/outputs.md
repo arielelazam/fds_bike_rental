@@ -45,6 +45,25 @@ Notes:
 - Bayesian endpoints use the **raw** mean and are **not** clipped. Negative lower endpoints are kept as they are,
   in this file, in the coverage audit and in the app.
 
+## `inputs.csv`
+
+One row per **recorded validation/test hour**: what every forecast for that hour was built from. These are the same
+hours as `predictions.csv`, which you join on `timestamp`. There is no outcome column, so the file can be shown
+next to a forecast without revealing `cnt`. Used for the row detail of the largest errors (PDF p.21) and for
+chapter 4.
+
+| Column | Meaning | Units | Empty when |
+| --- | --- | --- | --- |
+| `timestamp`, `period` | As in `predictions.csv` | — | never |
+| `hour`, `weekday`, `month` | Calendar of the target hour. `weekday` uses the UCI convention, Sunday = 0 | — | never |
+| `holiday`, `workingday` | 0/1 flags of the target hour, from its own row (known in advance) | — | never |
+| `<input>` | Looked-up value of a history input, e.g. `previous_day_count`. The 7 inputs are listed in `features.HISTORY_FEATURES` | rentals/hour, or the UCI weather scale | the source hour is missing (or, for `previous_24_hour_mean`, any of its 24 hours) |
+| `<input>__source` | The timestamp that was looked up, `YYYY-MM-DD HH:MM`, or `start..end` for the 24-hour mean. Filled even when the value is missing | — | never |
+| `<input>__missing` | `True` when the value was not available | — | never |
+| `<input>__used` | Value the model received **before scaling**: the looked-up value, or the **training median** when missing | as `<input>` | never |
+
+Baseline does not use the history inputs. The app labels them `Unused` for that model.
+
 ## `metrics.csv`
 
 One row per model, scored on **all recorded test hours** (the same hours for every model).
@@ -135,18 +154,23 @@ applied unchanged to validation. Test-period counts are not used.
 
 ## `data_audit.csv`
 
-*Proposed columns, to be confirmed in task 1.3 (`data.audit`). The dashboard shows whatever columns the file has.*
-One row per period (`train`, `validation`, `test`) plus `all`.
+Written by `data.audit` (task 1.3). One row per period (`train`, `validation`, `test`) plus `all`, which spans
+the earliest period start to the latest period end (PDF p.4, p.22).
 
-| Column | Meaning | Units |
-| --- | --- | --- |
-| `period` | `train`, `validation`, `test` or `all` | — |
-| `expected_hours` | Hours in the continuous calendar of the period | hours |
-| `observed_hours` | Timestamps present in `hour.csv` after the quality rules | hours |
-| `missing_hours` | `expected_hours − observed_hours` (no row; never treated as zero) | hours |
-| `duplicate_rows` | Rows dropped because their timestamp was already seen (rule: keep the first in file order) | rows |
-| `excluded_rows` | Rows dropped because `cnt` was missing, negative or not an integer | rows |
-| `exclusion_reasons` | Short text listing the reasons behind the two counts above; empty when both are 0 | — |
+| Column | Meaning |
+| --- | --- |
+| `period` | `train`, `validation`, `test` or `all` |
+| `start`, `end` | Period bounds from `config.json`, inclusive, `YYYY-MM-DD HH:MM` |
+| `expected_hours` | Hours in a continuous hourly calendar from `start` to `end` |
+| `observed_hours` | Hours that have a valid row after cleaning |
+| `missing_hours` | `expected_hours - observed_hours`: hours with no valid row. No row is ever created for them, and they are never scored |
+| `duplicate_rows` | Extra rows dropped because their timestamp was already seen (the first occurrence in file order is kept) |
+| `excluded_rows` | Rows dropped because `cnt` was missing, non-finite, negative or non-integer |
+| `exclusion_reasons` | `reason: count` for every dropped row in the period, separated by `;`. Empty when nothing was dropped |
+
+Rows are cleaned in this order: invalid target first, then duplicates, so a valid row is never dropped in favour of
+an invalid duplicate. In the UCI file every count except `missing_hours` is 0 (165 missing hours: 125 train,
+0 validation, 40 test); the duplicate and invalid-target rules are exercised by `checks/test_data.py`.
 
 ## `models/`
 

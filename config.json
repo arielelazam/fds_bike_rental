@@ -59,8 +59,8 @@
   },
 
   "data_quality": {
-    "duplicate_rule": "keep the first occurrence of a timestamp in file order; drop the rest and record count + reason in data_audit.csv",
-    "invalid_target_rule": "drop rows whose cnt is missing, negative or non-integer; record count + reason in data_audit.csv",
+    "duplicate_rule": "after the invalid-target filter, keep the first occurrence of a timestamp in file order; drop the rest and record count + reason in data_audit.csv",
+    "invalid_target_rule": "drop rows whose cnt is missing, non-finite, negative or non-integer (applied before the duplicate rule); record count + reason in data_audit.csv",
     "missing_hours_rule": "never create target rows for missing hours; they are excluded from scoring"
   },
 

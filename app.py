@@ -252,22 +252,21 @@ FIELD_DEFINITIONS = pd.DataFrame([
 ], columns=["Field", "Meaning", "Units / values", "Use in this project"])
 
 
-def _temporary_load_hourly(path: Path) -> pd.DataFrame:
-    """Stand-in for data.load_hourly until task 1.1 lands: timestamp index, sorted, leaking columns dropped."""
-    raw = pd.read_csv(path)
-    raw.index = pd.DatetimeIndex(pd.to_datetime(raw["dteday"]) + pd.to_timedelta(raw["hr"], unit="h"), name="timestamp")
-    return raw.drop(columns=["instant", "casual", "registered"], errors="ignore").sort_index()
-
-
 @st.cache_data(show_spinner="Reading hour.csv…")
-def load_source_data(path: str, mtime: float) -> tuple[pd.DataFrame, bool]:
-    """(hourly data, used_temporary_loader). `mtime` only keys the cache."""
+def load_source_data(path: str, mtime: float) -> pd.DataFrame:
+    """data.load_hourly, the same cleaning rules as the pipeline. `mtime` only keys the cache."""
     import data
 
-    try:
-        return data.load_hourly(path), False
-    except NotImplementedError:
-        return _temporary_load_hourly(Path(path)), True
+    return data.load_hourly(path)
+
+
+def dropped_in_range(hourly: pd.DataFrame, first: pd.Timestamp, last: pd.Timestamp) -> pd.DataFrame:
+    """Rows load_hourly removed (duplicate / invalid target) whose timestamp is in [first, last]."""
+    import data
+
+    dropped = data.dropped_rows(hourly)
+    keep = (dropped["timestamp"] >= first) & (dropped["timestamp"] <= last)
+    return dropped[keep].sort_values("timestamp", kind="stable").reset_index(drop=True)
 
 
 def hour_workingday_means(hourly: pd.DataFrame) -> pd.DataFrame:
@@ -281,12 +280,10 @@ def hour_workingday_means(hourly: pd.DataFrame) -> pd.DataFrame:
     return out
 
 
-def _section_source(art: Artifacts, hourly: pd.DataFrame, temporary: bool) -> None:
+def _section_source(art: Artifacts, hourly: pd.DataFrame) -> None:
     st.subheader("1 · Source rows and fields")
     st.caption("UCI Bike Sharing, hour.csv (Capital Bikeshare, 2011–2012). Weather fields keep the dataset's "
                "normalised units. Leaking/index columns are removed on load and listed below as excluded.")
-    if temporary:
-        st.caption("⚠ Loaded with a temporary reader until `data.load_hourly` (task 1.1) is implemented.")
     st.dataframe(hourly.head(8).reset_index(), hide_index=True, key="source_rows")
     with st.expander("Field definitions"):
         st.dataframe(FIELD_DEFINITIONS, hide_index=True, key="field_definitions")
@@ -305,12 +302,21 @@ def _section_audit(art: Artifacts, hourly: pd.DataFrame) -> None:
     missing = calendar.difference(in_range.index)
     label = f"{start} – {end}"
 
-    m1, m2, m3 = st.columns(3)
+    import data
+
+    dropped = dropped_in_range(hourly, calendar[0], calendar[-1])
+    m1, m2, m3, m4, m5 = st.columns(5)
     m1.metric("Observed hours", f"{len(in_range):,}")
     m2.metric("Calendar hours", f"{len(calendar):,}")
     m3.metric("Missing hours", f"{len(missing):,}")
+    m4.metric("Duplicate rows", f"{int((dropped['reason'] == data.REASON_DUPLICATE).sum()):,}")
+    m5.metric("Excluded rows", f"{int((dropped['reason'] == data.REASON_INVALID).sum()):,}")
     st.caption(f"Selected range {label}. A missing hour has no row in hour.csv: it is shown as a gap, "
-               "never as zero, and is neither forecast nor scored.")
+               "never as zero, and is neither forecast nor scored. Duplicate rows (first occurrence kept) and "
+               "rows with an invalid count are removed on load, by the same rules as data_audit.csv.")
+    if len(dropped):
+        with st.expander(f"Rows removed on load in this range ({len(dropped)})"):
+            st.dataframe(dropped, hide_index=True, key="dropped_rows")
 
     if len(missing):
         run_id = (missing.to_series().diff() != pd.Timedelta(hours=1)).cumsum().to_numpy()
@@ -367,8 +373,8 @@ def _section_distribution(art: Artifacts) -> None:
 def page_data_overview(art: Artifacts) -> None:
     csv = ROOT / art.config.get("data_path", "data/raw/hour.csv")
     if csv.is_file():
-        hourly, temporary = load_source_data(str(csv), csv.stat().st_mtime)
-        _section_source(art, hourly, temporary)
+        hourly = load_source_data(str(csv), csv.stat().st_mtime)
+        _section_source(art, hourly)
         st.divider()
         _section_audit(art, hourly)
     else:

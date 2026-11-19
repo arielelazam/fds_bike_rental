@@ -105,6 +105,32 @@ def test_range_counts_and_gaps_follow_the_selector(monkeypatch, dummy_dir):
     assert runs["hours"].tolist() == [36]
 
 
+def test_duplicate_and_excluded_counts_follow_the_selector(monkeypatch, dummy_dir, tmp_path):
+    """hour.csv has neither, so plant one duplicate (2011-01-02) and one invalid cnt (2011-01-05) in a copy."""
+    raw = pd.read_csv(HOUR_CSV)
+    raw = raw[raw["dteday"] <= "2011-01-10"].copy()
+    raw = pd.concat([raw, raw[(raw["dteday"] == "2011-01-02") & (raw["hr"] == 7)]], ignore_index=True)
+    raw.loc[(raw["dteday"] == "2011-01-05") & (raw["hr"] == 9), "cnt"] = -4
+    csv = tmp_path / "hour_planted.csv"
+    raw.to_csv(csv, index=False)
+    folder = tmp_path / "planted"
+    shutil.copytree(dummy_dir, folder)
+    config = json.loads((folder / "config.json").read_text(encoding="utf-8"))
+    config["data_path"] = str(csv)                                          # absolute: wins over ROOT / ...
+    (folder / "config.json").write_text(json.dumps(config), encoding="utf-8")
+
+    at = open_overview(monkeypatch, folder)
+    shown = metrics(at)
+    assert (shown["Duplicate rows"], shown["Excluded rows"]) == ("1", "1")
+    removed = table(at, "timestamp", "reason")
+    assert removed["timestamp"].dt.strftime("%Y-%m-%d %H:%M").tolist() == ["2011-01-02 07:00", "2011-01-05 09:00"]
+
+    at.date_input(key="overview_range").set_value((dt.date(2011, 1, 4), dt.date(2011, 1, 6))).run()
+    shown = metrics(at)
+    # 3 hours are already missing from hour.csv in this range; the invalid row makes it 4
+    assert (shown["Duplicate rows"], shown["Excluded rows"], shown["Missing hours"]) == ("0", "1", "4")
+
+
 def test_hour_workingday_table_matches_groupby(monkeypatch, dummy_dir, hourly):
     at = open_overview(monkeypatch, dummy_dir)
     at.date_input(key="overview_range").set_value((dt.date(2012, 1, 1), dt.date(2012, 3, 31))).run()
