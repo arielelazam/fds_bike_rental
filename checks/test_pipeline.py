@@ -78,6 +78,11 @@ class StandInPreprocessor:
                              raw["previous_hour_count__missing"].astype(float)])
         return X, [f"hour={h:02d}" for h in range(24)] + ["workingday", "previous_hour_count", "flag"]
 
+    def impute(self, raw):
+        """Same contract as features.Preprocessor.impute: (unscaled values after imputation, flags)."""
+        return (raw[["previous_hour_count"]].fillna(self.median),
+                raw[["previous_hour_count__missing"]].astype(bool))
+
     def save(self, path):
         joblib.dump(self, path)
 
@@ -193,9 +198,13 @@ def train_mask(index) -> np.ndarray:
 
 def test_every_result_file_is_written_with_the_agreed_schema(run):
     out = run["out"]
-    for name in ("data_audit.csv", "validation_results.csv", "config.json", "predictions.csv", "metrics.csv"):
+    for name in ("data_audit.csv", "validation_results.csv", "config.json", "predictions.csv", "metrics.csv",
+                 "inputs.csv"):
         assert (out / name).is_file(), name
     assert tuple(pd.read_csv(out / "predictions.csv").columns) == te.PREDICTION_COLUMNS
+    assert list(pd.read_csv(out / "inputs.csv").columns) == [
+        "timestamp", "period", "hour", "workingday",
+        "previous_hour_count", "previous_hour_count__missing", "previous_hour_count__used"]
     assert list(pd.read_csv(out / "metrics.csv").columns) == ["model", "period", "mae", "rmse", "n_hours",
                                                              "train_seconds", "poisson_nll"]
     frozen = json.loads((out / "config.json").read_text(encoding="utf-8"))
@@ -284,6 +293,54 @@ def test_empty_residual_hour_gets_n_zero():
 
 
 # ------------------------------------------------------------------ frozen objects on disk (task 4.6)
+
+
+def read_inputs(out: Path) -> pd.DataFrame:
+    return pd.read_csv(out / "inputs.csv", parse_dates=["timestamp"], float_precision="round_trip")
+
+
+def test_inputs_file_covers_every_scored_hour_and_holds_no_outcome(run):
+    inputs = read_inputs(run["out"])
+    pred = pd.read_csv(run["out"] / "predictions.csv", parse_dates=["timestamp"])
+    default = json.loads((run["out"] / "config.json").read_text(encoding="utf-8"))["default_model"]
+    scored = pred[pred["model"] == default]
+    assert inputs["timestamp"].tolist() == scored["timestamp"].tolist()
+    assert inputs["period"].tolist() == scored["period"].tolist()
+    assert not {"cnt", "actual", "point", "signed_error", "abs_error"} & set(inputs.columns)
+
+
+def test_inputs_used_value_is_the_training_median_only_when_missing(run, hourly):
+    inputs = read_inputs(run["out"])
+    raw = build_raw_features(hourly, hourly.index)
+    median = float(np.nanmedian(raw.loc[train_mask(hourly.index), "previous_hour_count"]))
+    missing = inputs["previous_hour_count__missing"]
+    assert missing.any() and not missing.all()
+    assert inputs["previous_hour_count"].isna().equals(missing)
+    assert (inputs.loc[missing, "previous_hour_count__used"] == median).all()
+    np.testing.assert_array_equal(inputs.loc[~missing, "previous_hour_count__used"],
+                                  inputs.loc[~missing, "previous_hour_count"])
+
+
+def test_inputs_table_keeps_sources_next_to_their_input():
+    """With features.py's real columns (value, __source, __missing), the four columns of an input stay together."""
+    idx = pd.DatetimeIndex(["2012-08-01 07:00", "2012-08-01 08:00", "2012-08-01 09:00"], name="timestamp")
+    raw = pd.DataFrame({"hour": [7, 8, 9], "holiday": 0,
+                        "previous_day_count": [10.0, np.nan, 30.0],
+                        "previous_day_count__source": ["2012-07-31 07:00", "2012-07-31 08:00", "2012-07-31 09:00"],
+                        "previous_day_count__missing": [False, True, False]}, index=idx)
+
+    class Prep:
+        def impute(self, rows):
+            return rows[["previous_day_count"]].fillna(99.0), rows[["previous_day_count__missing"]]
+
+    keep = np.array([False, True, True])
+    table = te.inputs_table(raw, Prep(), pd.Series(["train", "test", "test"], index=idx), keep)
+    assert list(table.columns) == ["timestamp", "period", "hour", "holiday", "previous_day_count",
+                                   "previous_day_count__source", "previous_day_count__missing",
+                                   "previous_day_count__used"]
+    assert table["previous_day_count__source"].tolist() == ["2012-07-31 08:00", "2012-07-31 09:00"]
+    assert table["previous_day_count__used"].tolist() == [99.0, 30.0]
+    assert table["period"].tolist() == ["test", "test"]
 
 
 def test_models_folder_holds_preprocessor_five_models_and_manifest(run):
