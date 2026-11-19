@@ -154,3 +154,60 @@ def test_saved_and_reloaded_models_give_identical_forecasts(tmp_path):
             assert (va is None) == (vb is None)
             if va is not None:
                 np.testing.assert_array_equal(va, vb)
+
+
+# ------------------------------------------------------------------ 3.5 Bayesian linear regression
+
+
+def bayes_fitted(alpha=0.1, sigma2=4.0):
+    X, y = regression_data()
+    return X, y, models.BayesianLinearRegression(alpha=alpha, sigma2=sigma2).fit(X, y)
+
+
+def test_bayesian_fit_adds_the_intercept_column_and_uses_the_posterior():
+    X, y, model = bayes_fitted()
+    Phi = np.column_stack([np.ones(len(X)), X])
+    m, S = models.bayesian_posterior(Phi, y, 0.1, 4.0)
+    np.testing.assert_array_equal(model.m_, m)
+    np.testing.assert_array_equal(model.S_, S)
+    assert model.m_.shape == (X.shape[1] + 1,)
+
+
+def test_bayesian_forecast_has_three_variance_components_and_unclipped_intervals():
+    X, y, model = bayes_fitted()
+    Xq = np.vstack([X[:20], -40.0 * np.ones((1, X.shape[1]))])              # last row: mu_* far below 0
+    fc = model.predict(Xq)
+    mu, var_coef, var_total = models.bayesian_predictive(model.design(Xq), model.m_, model.S_, 4.0)
+    np.testing.assert_array_equal(fc.raw_mean, mu)
+    np.testing.assert_array_equal(fc.var_noise, np.full(len(mu), 4.0))
+    np.testing.assert_array_equal(fc.var_coef, var_coef)
+    np.testing.assert_allclose(fc.var_total, fc.var_noise + fc.var_coef, rtol=1e-15)
+    assert (fc.var_coef > 0).all()
+    assert fc.raw_mean[-1] < 0 and fc.point[-1] == 0.0                       # clipped only in point
+    np.testing.assert_array_equal(fc.point, np.maximum(mu, 0.0))
+    for level, lo, hi in ((0.80, fc.lower80, fc.upper80), (0.95, fc.lower95, fc.upper95)):
+        exp_lo, exp_hi = models.gaussian_interval(mu, var_total, level)       # around the RAW mean
+        np.testing.assert_array_equal(lo, exp_lo)
+        np.testing.assert_array_equal(hi, exp_hi)
+    assert fc.lower95[-1] < fc.lower80[-1] < 0                              # negative bounds kept
+
+
+def test_bayesian_grid_builds_from_params_and_rejects_bad_values():
+    for alpha in CONFIG["hyperparameter_grids"]["bayesian"]["alpha"]:
+        for mult in CONFIG["hyperparameter_grids"]["bayesian"]["sigma2"]["multipliers"]:
+            est = models.BayesianLinearRegression(**{"alpha": alpha, "sigma2": 2500.0 * mult})
+            assert est.params == {"alpha": alpha, "sigma2": 2500.0 * mult} and est.name == "bayesian"
+    for bad in ({"alpha": 0.0, "sigma2": 1.0}, {"alpha": 1.0, "sigma2": -1.0}):
+        with pytest.raises(ValueError, match="positive"):
+            models.BayesianLinearRegression(**bad)
+
+
+def test_bayesian_coefficient_table_and_reload(tmp_path):
+    X, y, model = bayes_fitted()
+    table = model.coefficient_table([f"x{i}" for i in range(X.shape[1])])
+    assert table["feature"].iloc[0] == "(intercept)" and len(table) == X.shape[1] + 1
+    np.testing.assert_array_equal(table["posterior_sd"], np.sqrt(np.diag(model.S_)))
+    joblib.dump(model, tmp_path / "b.joblib")
+    a, b = model.predict(X), joblib.load(tmp_path / "b.joblib").predict(X)
+    for field in ("raw_mean", "point", "lower80", "upper95", "var_noise", "var_coef", "var_total"):
+        np.testing.assert_array_equal(getattr(a, field), getattr(b, field))
