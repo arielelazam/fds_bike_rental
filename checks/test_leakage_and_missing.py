@@ -1,7 +1,6 @@
 """Anti-leakage, missing-hour and frozen-transformation checks (spec §7.1–7.3).
 
 Owner: Member A (leakage + missing hours), Member C (frozen artifacts).
-Remove the skip marker from each test as it is implemented.
 """
 import json
 from pathlib import Path
@@ -14,7 +13,6 @@ import data
 import features
 import models
 
-TODO = pytest.mark.skip(reason="TODO — see PROJECT_PLAN.md, milestone M6")
 ROOT = Path(__file__).resolve().parent.parent
 CONFIG = json.loads((ROOT / "config.json").read_text(encoding="utf-8"))
 
@@ -238,11 +236,82 @@ def test_pdf_worked_example_2012_08_01_0800():
             == hourly["weekday"].to_numpy()).all()
 
 
-@TODO
-def test_test_period_changes_do_not_alter_frozen_parameters():
+# ---- frozen choices (task 6.2, PDF p.23 §2), on the real data with the real modules ------------------
+
+FROZEN_FILES = ("validation_results.csv", "lasso_path.csv", "count_distribution.csv",
+                "models/preprocessing.json", "models/baseline_table.csv", "models/coefficients.csv",
+                "models/bayesian_posterior_mean.csv", "models/bayesian_posterior_cov.csv")
+
+
+def _real_run(csv_path, out_dir):
+    import train_evaluate as te
+
+    config = {**CONFIG, "data_path": str(csv_path), "output_dir": str(out_dir)}
+    frozen = te.run_pipeline(config, out_dir)
+    return frozen
+
+
+@pytest.fixture(scope="module")
+def tampered_runs(tmp_path_factory):
+    """The real pipeline twice: on hour.csv, and on a copy whose TEST rows (cnt and weather) are changed."""
+    path = ROOT / CONFIG["data_path"]
+    if not path.is_file():
+        pytest.skip("hour.csv not downloaded (run scripts/download_data.py)")
+    base = tmp_path_factory.mktemp("frozen")
+    raw = pd.read_csv(path)
+    when = pd.to_datetime(raw["dteday"]) + pd.to_timedelta(raw["hr"], unit="h")
+    test = (when >= pd.Timestamp(CONFIG["periods"]["test"]["start"])).to_numpy()
+    tampered = raw.copy()
+    rng = np.random.default_rng(0)
+    tampered.loc[test, "cnt"] = rng.integers(0, 2000, int(test.sum()))
+    tampered.loc[test, "casual"] = 0
+    tampered.loc[test, "registered"] = tampered.loc[test, "cnt"]
+    for col in ("temp", "hum", "windspeed"):
+        tampered.loc[test, col] = rng.uniform(0, 1, int(test.sum())).round(4)
+    tampered.to_csv(base / "hour_tampered.csv", index=False)
+    return {"original": (_real_run(path, base / "original"), base / "original"),
+            "tampered": (_real_run(base / "hour_tampered.csv", base / "tampered"), base / "tampered")}
+
+
+def test_test_period_changes_do_not_alter_frozen_parameters(tampered_runs):
     """Mutate test rows -> medians, encoder, scaler, weights, default model unchanged."""
+    (f0, d0), (f1, d1) = tampered_runs["original"], tampered_runs["tampered"]
+    for name in FROZEN_FILES:                                   # byte for byte
+        assert (d0 / name).read_bytes() == (d1 / name).read_bytes(), name
+    for key in ("selected", "selected_validation_mae", "default_model", "history_experiment",
+                "bayesian_sigma2_estimate"):
+        assert f0[key] == f1[key], key
+    # the tampering did reach the test replay: test outcomes and history inputs changed
+    p0, p1 = (pd.read_csv(d / "predictions.csv") for d in (d0, d1))
+    t0, t1 = p0[p0["period"] == "test"], p1[p1["period"] == "test"]
+    assert not np.array_equal(t0["actual"], t1["actual"]) and not np.array_equal(t0["raw_mean"], t1["raw_mean"])
+    v0, v1 = p0[p0["period"] == "validation"], p1[p1["period"] == "validation"]
+    pd.testing.assert_frame_equal(v0, v1, check_exact=True)    # validation forecasts untouched
 
 
-@TODO
 def test_reloaded_models_reproduce_saved_predictions():
     """Load artifacts/models -> predictions match predictions.csv within tolerance."""
+    import train_evaluate as te
+
+    path, art = ROOT / CONFIG["data_path"], ROOT / CONFIG["output_dir"]
+    if not path.is_file() or not (art / "models" / "manifest.json").is_file():
+        pytest.skip("needs hour.csv and the committed artifacts/")
+    frozen = json.loads((art / "config.json").read_text(encoding="utf-8"))
+    prep, loaded, manifest = te.load_frozen_models(art / "models", features.Preprocessor.load)
+    hourly = data.load_hourly(path)
+    raw = features.build_raw_features(hourly, hourly.index)
+    X, names = prep.transform(raw)
+    assert names == manifest["feature_names"]
+    saved = pd.read_csv(art / "predictions.csv", parse_dates=["timestamp"], float_precision="round_trip")
+    tol = float(frozen["prediction_tolerance"])
+    position = pd.Series(np.arange(len(raw)), index=raw.index)
+    for model in te.MODEL_ORDER:
+        rows = saved[saved["model"] == model]
+        idx = position.loc[pd.DatetimeIndex(rows["timestamp"])].to_numpy()
+        fc = loaded[model].predict(X[idx], calendar=raw.iloc[idx][["hour", "workingday"]])
+        for field in ("raw_mean", "point", *te.FORECAST_FIELDS):
+            value = getattr(fc, field)
+            if value is None:
+                assert rows[field].isna().all(), (model, field)
+            else:
+                np.testing.assert_allclose(value, rows[field], rtol=0, atol=tol, err_msg=f"{model}.{field}")
