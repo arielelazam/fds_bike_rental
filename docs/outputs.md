@@ -156,6 +156,7 @@ it to disk **before** any test-period score is computed.
 | `selected_validation_mae` | `{model id: validation MAE}` of those configurations |
 | `default_model` | The model with the lowest validation MAE (tie rule: model order, then smaller penalty) |
 | `training_time_definition` | What `train_seconds` in `metrics.csv` measures |
+| `model_files` | Paths, relative to the artifacts folder, of the frozen preprocessor, the five models, `manifest.json` and the readable companions (PDF p.13: "model references") |
 | `bayesian_sigma2_estimate` | `{value, method, ridge_alpha, fitted_on}`: the observation-noise variance σ² of the Bayesian model, estimated on training hours only (decision 1). Every Bayesian candidate uses it; only α is chosen on validation |
 | `history_experiment` | `{calendar_only, full}`, each with the kept `params`, `val_mae` and `n_hours`, plus `mae_calendar_only_minus_full` (positive = the full inputs had lower validation error) |
 | `lasso_experiment` | `zero_tolerance`, the coefficients file (`lasso_path.csv`), and the note that the intercept is excluded from the non-zero count |
@@ -214,5 +215,30 @@ reloaded Preprocessor or any reloaded model differs from the in-memory one by mo
 The validation and test replay that writes `predictions.csv` then runs **with the reloaded copies**, so
 the saved predictions come from exactly the files the dashboard loads.
 
-*Still to come (after models.py, tasks 3.1–3.5):* readable companion files for the report and graders: the baseline
-lookup table, the Bayesian *m* and *S*, the Lasso coefficient path, and the histogram bins and proportions.
+### Readable companions
+
+These are written from the same fitted objects, in plain CSV/JSON, so every saved forecast can be checked without
+unpickling anything. `checks/test_pipeline.py::test_readable_model_files_reproduce_predictions_csv` rebuilds
+`predictions.csv` from these files alone. On the real data, Ridge, Lasso and Poisson match exactly, and the Bayesian
+mean and coefficient variance match to within 1e-12.
+
+| File | Content |
+| --- | --- |
+| `preprocessing.json` | `feature_names` (column order), `categories` seen in training per calendar variable, and per history input its training `medians` (the imputation value), `means` and `stds` (scaling after imputation), plus the `rules` for a constant column and an unseen category. To rebuild a row: one-hot `hour`/`weekday`/`month`, keep `holiday`/`workingday` and the `__missing` flags as 0/1, scale each history input as `(value − mean) / std`, where value is `__used` in `inputs.csv` |
+| `baseline_table.csv` | `group` (`pair` or `overall (fallback)`), `hour`, `workingday`, `mean` (training mean count, rentals/hour), `n` (training hours). The fallback row is the mean over all training hours, used for a pair never seen in training. Empty `hour`/`workingday` on the fallback row |
+| `coefficients.csv` | `model` (`ridge`, `lasso`, `poisson`), `term` (`intercept` / `coefficient`), `feature`, `coefficient`. Ridge and Lasso: `raw_mean = b + x'w`. Poisson: `mu = exp(b + x'w)`. `x` is the transformed row described above |
+| `bayesian_posterior_mean.csv` | `feature` (`(intercept)` first, then `feature_names`), `posterior_mean` (*m*), `posterior_sd` (√diag *S*) |
+| `bayesian_posterior_cov.csv` | The posterior covariance *S*, with rows and columns labelled by `feature`. With φ = (1, x): `mu* = φ'm`, `var_coef = φ'Sφ`, `var_total = σ² + var_coef`. σ² and α are in `config.json` → `selected.bayesian` |
+
+The Lasso coefficients for every tested penalty are in `lasso_path.csv`, and the histogram bins and proportions are in
+`count_distribution.csv`, both in the artifacts folder.
+
+Caveat when reading the coefficients: the required input set (PDF pp.6, 19) has exact linear dependencies.
+- Each one-hot block (`hour`, `weekday`, `month`) sums to 1, like the intercept.
+- `workingday + holiday` equals the sum of `weekday=1…5`.
+- The four `previous_hour_*__missing` flags are identical columns, because they all come from the single t − 1h row.
+
+Penalised fits remain unique and forecasts are unaffected. However, a single coefficient in such a group is not
+identifiable from the data. Ridge, for example, splits the shared effect equally: the four flags get −21.92 each.
+In the Bayesian posterior these directions keep a large `posterior_sd` (about 20–87, against at most 0.64 for the
+standardised history inputs). Read these coefficients as a group, not one by one.
