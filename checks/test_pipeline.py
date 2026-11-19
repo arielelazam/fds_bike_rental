@@ -217,6 +217,18 @@ def test_every_result_file_is_written_with_the_agreed_schema(run):
     assert frozen["training_time_definition"] == te.TRAINING_TIME_DEFINITION
 
 
+def test_bayesian_candidates_share_the_training_sigma2_estimate(run):
+    """Decision 1: sigma2 is estimated on training once; only alpha is searched on validation."""
+    vr = pd.read_csv(run["out"] / "validation_results.csv")
+    frozen = json.loads((run["out"] / "config.json").read_text(encoding="utf-8"))
+    estimate = frozen["bayesian_sigma2_estimate"]
+    params = [json.loads(p) for p in vr.loc[vr["model"] == "bayesian", "params"]]
+    assert {p["sigma2"] for p in params} == {estimate["value"]}
+    assert sorted(p["alpha"] for p in params) == sorted(CONFIG["hyperparameter_grids"]["bayesian"]["alpha"])
+    assert frozen["selected"]["bayesian"]["sigma2"] == estimate["value"] > 0
+    assert estimate["fitted_on"] == "training hours only"
+
+
 def test_validation_results_hold_every_candidate_of_the_grid(run):
     vr = pd.read_csv(run["out"] / "validation_results.csv")
     grid = te.candidate_grid(CONFIG, sigma2_base=1.0)

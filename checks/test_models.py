@@ -194,9 +194,8 @@ def test_bayesian_forecast_has_three_variance_components_and_unclipped_intervals
 
 def test_bayesian_grid_builds_from_params_and_rejects_bad_values():
     for alpha in CONFIG["hyperparameter_grids"]["bayesian"]["alpha"]:
-        for mult in CONFIG["hyperparameter_grids"]["bayesian"]["sigma2"]["multipliers"]:
-            est = models.BayesianLinearRegression(**{"alpha": alpha, "sigma2": 2500.0 * mult})
-            assert est.params == {"alpha": alpha, "sigma2": 2500.0 * mult} and est.name == "bayesian"
+        est = models.BayesianLinearRegression(**{"alpha": alpha, "sigma2": 2349.13})
+        assert est.params == {"alpha": alpha, "sigma2": 2349.13} and est.name == "bayesian"
     for bad in ({"alpha": 0.0, "sigma2": 1.0}, {"alpha": 1.0, "sigma2": -1.0}):
         with pytest.raises(ValueError, match="positive"):
             models.BayesianLinearRegression(**bad)

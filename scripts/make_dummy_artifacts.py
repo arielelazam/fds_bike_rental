@@ -180,16 +180,8 @@ def make_count_distribution(hours: pd.DataFrame, config: dict) -> pd.DataFrame:
 
 
 def candidate_grid(config: dict) -> dict[str, list[dict]]:
-    grids = config["hyperparameter_grids"]
-    sigma2 = grids["bayesian"].get("sigma2")
-    multipliers = sigma2.get("multipliers", [1.0]) if isinstance(sigma2, dict) else [1.0]
-    return {
-        "baseline": [{}],
-        "ridge": [{"alpha": a} for a in grids["ridge"]["alpha"]],
-        "lasso": [{"alpha": a} for a in grids["lasso"]["alpha"]],
-        "poisson": [{"alpha": a} for a in grids["poisson"]["alpha"]],
-        "bayesian": [{"alpha": a, "sigma2": DUMMY_SIGMA2_BASE * m} for a in grids["bayesian"]["alpha"] for m in multipliers],
-    }
+    """The pipeline's own grid, with the dummy sigma2 estimate, so the two cannot drift apart."""
+    return train_evaluate.candidate_grid(config, DUMMY_SIGMA2_BASE)
 
 
 def make_validation_results(pred: pd.DataFrame, config: dict, rng: np.random.Generator) -> tuple[pd.DataFrame, dict]:

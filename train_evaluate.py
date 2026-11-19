@@ -16,6 +16,7 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import os
 from dataclasses import dataclass
 from pathlib import Path
 from time import perf_counter
@@ -250,21 +251,24 @@ def residuals_table(frame: pd.DataFrame, cal_test: pd.DataFrame, model: str, tk:
 
 
 def candidate_grid(config: dict, sigma2_base: float) -> dict[str, list[dict]]:
-    """All configurations tried on validation (config.json → hyperparameter_grids, decision 1)."""
+    """All configurations tried on validation (config.json → hyperparameter_grids, decision 1).
+
+    Bayesian: sigma2 is the training-only estimate `sigma2_base` for every candidate; only alpha is
+    searched. MAE depends on alpha and sigma2 only through alpha*sigma2, so it cannot choose sigma2."""
     grids = config["hyperparameter_grids"]
-    s2 = grids["bayesian"]["sigma2"]
     return {
         "baseline": [{}],
         "ridge": [{"alpha": a} for a in grids["ridge"]["alpha"]],
         "lasso": [{"alpha": a} for a in grids["lasso"]["alpha"]],
         "poisson": [{"alpha": a} for a in grids["poisson"]["alpha"]],
-        "bayesian": [{"alpha": a, "sigma2": sigma2_base * m} for a in grids["bayesian"]["alpha"] for m in s2["multipliers"]],
+        "bayesian": [{"alpha": a, "sigma2": sigma2_base} for a in grids["bayesian"]["alpha"]],
     }
 
 
 def estimate_sigma2_base(config: dict, tk: Toolkit, X_train, y_train, cal_train) -> float:
-    """Decision 1: variance of TRAINING residuals of a Ridge with the FIXED alpha from config
-    (not the validation-selected one), so the estimate uses training data only."""
+    """Decision 1: variance (ddof=0) of TRAINING residuals of a Ridge with the FIXED alpha from config
+    (not the validation-selected one), so the estimate uses training data only. It is the Bayesian
+    model's noise variance sigma2."""
     ridge = tk.model_classes["ridge"](alpha=config["hyperparameter_grids"]["bayesian"]["sigma2"]["ridge_alpha"])
     ridge.fit(X_train, y_train, calendar=cal_train)
     resid = y_train - ridge.predict(X_train, calendar=cal_train).raw_mean
@@ -360,7 +364,8 @@ def run_pipeline(config: dict, out_dir: Path, tk: Toolkit | None = None) -> dict
     X_va, y_va, c_va = split(is_val)
 
     # 4. validation search: every candidate fitted on training, scored on validation
-    grid = candidate_grid(config, estimate_sigma2_base(config, tk, X_tr, y_tr, c_tr))
+    sigma2_base = estimate_sigma2_base(config, tk, X_tr, y_tr, c_tr)
+    grid = candidate_grid(config, sigma2_base)
     rows, fitted, fit_seconds = [], {}, {}
     for model, candidates in grid.items():
         for params in candidates:
@@ -377,6 +382,10 @@ def run_pipeline(config: dict, out_dir: Path, tk: Toolkit | None = None) -> dict
     # 5. freeze BEFORE any test row is used
     frozen, marked = freeze_selection(config, validation_results)
     frozen["training_time_definition"] = TRAINING_TIME_DEFINITION
+    frozen["bayesian_sigma2_estimate"] = {
+        "value": sigma2_base, "method": config["hyperparameter_grids"]["bayesian"]["sigma2"]["method"],
+        "ridge_alpha": config["hyperparameter_grids"]["bayesian"]["sigma2"]["ridge_alpha"],
+        "fitted_on": "training hours only"}
     marked.to_csv(out_dir / "validation_results.csv", index=False)
     (out_dir / "config.json").write_text(json.dumps(frozen, indent=2), encoding="utf-8")
 
@@ -504,7 +513,15 @@ def parse_args() -> argparse.Namespace:
     return parser.parse_args()
 
 
+def quiet_joblib_core_count() -> None:
+    """On some Windows machines joblib cannot count physical cores and prints a UserWarning with a
+    traceback the first time scikit-learn asks (PoissonRegressor.fit). The run is fine, but the output
+    looks like a failure. joblib honours LOKY_MAX_CPU_COUNT only below the logical core count."""
+    os.environ.setdefault("LOKY_MAX_CPU_COUNT", str(max(1, (os.cpu_count() or 2) - 1)))
+
+
 def main() -> None:
+    quiet_joblib_core_count()
     args = parse_args()
     config = json.loads(args.config.read_text(encoding="utf-8"))
     out_dir = Path(config.get("output_dir", "artifacts"))

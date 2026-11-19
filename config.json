@@ -29,16 +29,15 @@
   },
 
   "hyperparameter_grids": {
-    "ridge":    {"alpha": [0.1, 1.0, 10.0, 100.0]},
-    "lasso":    {"alpha": [0.01, 0.1, 0.5, 1.0, 5.0, 10.0]},
-    "poisson":  {"alpha": [0.0001, 0.001, 0.01, 0.1]},
+    "ridge":    {"alpha": [0.01, 0.1, 1.0, 10.0, 100.0]},
+    "lasso":    {"alpha": [0.001, 0.01, 0.1, 0.5, 1.0, 5.0, 10.0]},
+    "poisson":  {"alpha": [0.00001, 0.0001, 0.001, 0.01, 0.1]},
     "bayesian": {
-      "alpha": [0.001, 0.01, 0.1, 1.0],
+      "alpha": [0.0001, 0.001, 0.01, 0.1, 1.0],
       "sigma2": {
         "method": "ridge_train_residual_variance",
         "ridge_alpha": 1.0,
-        "multipliers": [0.5, 1.0, 2.0],
-        "note": "base = variance of training residuals of a Ridge fitted on training hours with the FIXED alpha above (not the validation-selected one), so the estimate uses training data only; candidates = base * multipliers"
+        "note": "sigma2 is ESTIMATED from training data only (PDF p.11 allows 'estimate their values from training data'): the variance (ddof=0) of the training residuals of a Ridge fitted on training hours with the FIXED alpha above, not the validation-selected one. Only alpha (prior precision) is chosen by validation MAE. sigma2 is not searched by MAE because the posterior mean depends on alpha and sigma2 only through alpha*sigma2, so MAE cannot identify the noise variance (decision 1, revised 2026-11-19)."
       }
     }
   },
