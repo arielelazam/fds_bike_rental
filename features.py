@@ -34,9 +34,72 @@ HISTORY_FEATURES = (
 CALENDAR_CATEGORICAL = ("hour", "weekday", "month")
 CALENDAR_BINARY = ("holiday", "workingday")
 
+# name -> (source column, lag in hours). previous_24_hour_mean is handled separately.
+LAG_FEATURES = {
+    "previous_hour_count": ("cnt", 1),
+    "previous_day_count": ("cnt", 24),
+    "previous_week_count": ("cnt", 168),
+    "previous_hour_temp": ("temp", 1),
+    "previous_hour_hum": ("hum", 1),
+    "previous_hour_windspeed": ("windspeed", 1),
+}
+MEAN_WINDOW_HOURS = 24
+TIME_FORMAT = "%Y-%m-%d %H:%M"
+
+
+def _format(ts: pd.DatetimeIndex) -> np.ndarray:
+    return np.asarray(ts.strftime(TIME_FORMAT), dtype=object)
+
+
+def calendar_features(hourly: pd.DataFrame, targets: pd.DatetimeIndex) -> pd.DataFrame:
+    """hour / weekday (Sunday=0) / month from the target timestamp; holiday / workingday from its row."""
+    flags = hourly[list(CALENDAR_BINARY)].reindex(targets)
+    return pd.DataFrame({
+        "hour": targets.hour,
+        "weekday": (targets.dayofweek + 1) % 7,          # pandas Monday=0 -> UCI Sunday=0
+        "month": targets.month,
+        "holiday": flags["holiday"].to_numpy(),
+        "workingday": flags["workingday"].to_numpy(),
+    }, index=targets)
+
+
+def previous_24_hour_mean(cnt: pd.Series, targets: pd.DatetimeIndex) -> np.ndarray:
+    """Mean of cnt at exactly t-24h ... t-1h; NaN unless all 24 timestamps are present.
+
+    cnt is laid on a continuous hourly calendar (absent hours become NaN), so the
+    24-value window is 24 clock hours, never 24 file rows.
+    """
+    if cnt.empty:
+        return np.full(len(targets), np.nan)
+    calendar = pd.date_range(cnt.index.min(), cnt.index.max(), freq="h")
+    on_calendar = cnt.astype(float).reindex(calendar)
+    ending_at = on_calendar.rolling(MEAN_WINDOW_HOURS, min_periods=MEAN_WINDOW_HOURS).mean()
+    return ending_at.reindex(targets - pd.Timedelta(hours=1)).to_numpy(dtype=float)
+
 
 def build_raw_features(hourly: pd.DataFrame, targets: pd.DatetimeIndex) -> pd.DataFrame:
-    raise NotImplementedError
+    """Calendar + 7 history features (value, __source, __missing) for each target hour.
+
+    Every history value is read by exact timestamp lookup (reindex on t - k hours) and
+    only from hours strictly before t.
+    """
+    targets = pd.DatetimeIndex(targets, name="timestamp")
+    out = calendar_features(hourly, targets)
+    for name in HISTORY_FEATURES:
+        if name == "previous_24_hour_mean":
+            values = previous_24_hour_mean(hourly["cnt"], targets)
+            source = np.char.add(np.char.add(
+                _format(targets - pd.Timedelta(hours=MEAN_WINDOW_HOURS)).astype(str), ".."),
+                _format(targets - pd.Timedelta(hours=1)).astype(str)).astype(object)
+        else:
+            column, lag = LAG_FEATURES[name]
+            source_ts = targets - pd.Timedelta(hours=lag)
+            values = hourly[column].reindex(source_ts).to_numpy(dtype=float)
+            source = _format(source_ts)
+        out[name] = values
+        out[f"{name}__source"] = source
+        out[f"{name}__missing"] = np.isnan(values)
+    return out
 
 
 class Preprocessor:
