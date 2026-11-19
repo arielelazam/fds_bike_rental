@@ -14,7 +14,7 @@ Contract (other modules rely on this — change only via PR + team approval):
           (Streamlit tables) serializes them. Read it with `dropped_rows(df)`.
 
 Cleaning rules (config.json -> data_quality):
-    * invalid target: cnt missing, negative or non-integer -> row dropped
+    * invalid target: cnt missing, non-finite, negative or non-integer -> row dropped
     * duplicate timestamp: keep the first occurrence in file order, drop the rest
       (applied after the invalid-target filter, so a valid row is never shadowed by an invalid one)
 """
@@ -28,7 +28,7 @@ import pandas as pd
 EXCLUDED_COLUMNS = ("instant", "casual", "registered")
 TARGET = "cnt"
 
-REASON_INVALID = "invalid target (cnt missing, negative or non-integer)"
+REASON_INVALID = "invalid target (cnt missing, non-finite, negative or non-integer)"
 REASON_DUPLICATE = "duplicate timestamp (kept first occurrence in file order)"
 OUTSIDE = "outside"
 TIME_FORMAT = "%Y-%m-%d %H:%M"
@@ -47,7 +47,7 @@ def clean_hourly(raw: pd.DataFrame) -> pd.DataFrame:
     df.index = pd.DatetimeIndex(timestamp, name="timestamp")
 
     cnt = pd.to_numeric(df[TARGET], errors="coerce")
-    invalid = cnt.isna() | (cnt < 0) | (cnt != np.floor(cnt))
+    invalid = ~np.isfinite(cnt) | (cnt < 0) | (cnt != np.floor(cnt))   # isfinite: NaN and ±inf
     dropped = [[ts, REASON_INVALID] for ts in df.index[invalid.to_numpy()].strftime(TIME_FORMAT)]
     df = df.loc[~invalid.to_numpy()].copy()
     df[TARGET] = cnt[~invalid].astype("int64").to_numpy()
