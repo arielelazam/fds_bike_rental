@@ -100,9 +100,18 @@ and anything the report should mention.
 
 - **Every number comes from a saved file** in `artifacts/` (or a command whose output is shown). Do not round silently,
   and never invent a number, an event or a weather cause (PDF p.21). Keep observed facts separate from hypotheses.
-- **The report is written by the students, in their own words.** An assistant may collect numbers, check claims
-  against the files and the PDF, and point out gaps. It must not hand back finished prose to submit as is. The grade
-  depends on demonstrated understanding.
+- **The report is drafted together with an assistant, and the students own every word** (changed 2026-11-26: Ariel
+  and Doron report that the lecturer permitted AI-assisted drafting of the report; keep his written confirmation).
+  The grade still depends on demonstrated understanding, so the process is fixed:
+  1. The assistant drafts one section at a time, using only numbers from saved files and claims checked against the
+     PDF, and marks every hypothesis as one.
+  2. It explains the section to the student who owns it: the method, each number and where it comes from, and what
+     is fact and what is hypothesis.
+  3. The student reviews, asks, corrects or rejects. Nothing is committed before the owner approves it, and the
+     commit message names who approved it.
+  4. Report chapter 1 states that the report was drafted with an AI assistant and reviewed and corrected by the team.
+  - A student's correction or rejection of a draft is a real `ai_log.md` record. Write it when it happens.
+  - Do not draft a section for a student who is not taking part. Their section waits for them.
 - **Do not decide anything using test results.** Selection and settings use validation only. If a test result
   reveals a problem, the fix must be justified by the method and by validation evidence, and the report says how it
   was found.

@@ -1,9 +1,9 @@
 # Report outline: owners, dates, requirements and evidence
 
 The skeleton of `reports/report.pdf`. It lists what each chapter must cover (with the PDF page), where the evidence
-is (saved file, app panel, check) and the key numbers. **It contains no report text.** The report is written by
-the three of us, in our own words (AGENTS.md §7). An assistant may collect numbers, check claims against the files
-and the PDF, and point out gaps.
+is (saved file, app panel, check) and the key numbers. **It contains no report text.** The chapters are drafted
+section by section with the assistant and reviewed, corrected and approved by the section's owner before any commit
+(AGENTS.md §7, changed 2026-11-26).
 
 Rules for every chapter:
 - Every number comes from a file in `artifacts/` or from a command whose output is shown. Re-read the file before
@@ -51,7 +51,8 @@ Key numbers (2012-08-01 08:00, PDF p.15 example, `predictions.csv`): actual **68
 **664.377497**; Bayesian **664.366097**, 80% [602.04, 726.69]; Poisson **1018.399115**, 80% [978, 1059]; baseline
 **392.003030**. Inputs (screen 2 → Inputs used): 487, 760, 788, 300.4167, 0.64, 0.83, 0.1343, weekday 3.
 
-Gaps: the #62 draft predates the real artifacts and screens 2–4. Rewrite it in your own words.
+Gaps: the #62 draft predates the real artifacts and screens 2–4, so it needs a full rewrite. Chapter 1 must also state
+that the report was drafted with an AI assistant and reviewed and corrected by the team (AGENTS.md §7).
 
 ## Chapter 2: Data and modelling (PDF p.25 §2, second bullet)
 
