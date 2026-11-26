@@ -12,7 +12,7 @@ Team rules:
 | # | Category | Author | Task | Rejected/corrected? | Status |
 |---|----------|--------|------|---------------------|--------|
 | 1 | Design | Or | 2.2 history lookup (suggested) | | open |
-| 2 | Design | Doron | 3.5 Bayesian configuration (suggested) | | open |
+| 2 | Design | Doron | 5.5 layout and rules of the Inspect model behaviour screen | No (one detail corrected in implementation) | ✅ |
 | 3 | Implementation | Ariel | 5.4 Compare models screen | No | ✅ |
 | 4 | Implementation | Doron | 3.4 posterior / predictive (suggested) | | open |
 | 5 | Checking | Or | 2.6 / 6.1 leakage and missing-hour checks (suggested) | | open |
@@ -21,6 +21,44 @@ Team rules:
 | 10 | Checking | Doron | 5.5 / 7.4 what the largest error (2012-10-02 08:00) does and does not show | No | ✅ |
 
 > Still needed: **at least one more rejected/corrected record** among entries 1, 2, 4 and 5.
+
+---
+
+### Entry 2 — Design — how the Inspect model behaviour screen is laid out (task 5.5)
+
+- **Author:** Doron
+- **Date:** 2026-11-26
+- **Task:** Design screen 4, *Inspect model behaviour* (PDF pp.17–21). The PDF fixes most of its content; five
+  choices were left: the layout, whether to add a coverage chart, how to show which Lasso coefficients become zero
+  across penalties, the tie rule and row-opening mechanism for the largest errors, and the residual chart type.
+- **Prompt sent:** the AI had listed the five choices, each with two options and its recommendation. Doron replied:
+  > תעשה מה שלדעתך הכי מומלץ והכי יענה על דרישות המטלה, תוך כך שאתה מחמיר עם עצמך ודואג דזה יהיה ברמה הכי גבוהה וקח בחשבון שAI חזק יותר ממך בודק את המטלה
+
+  *Translation:* "Do what you think is most recommended and best meets the assignment's requirements, while being
+  strict with yourself and making sure it is of the highest standard, and take into account that an AI stronger than
+  you grades the assignment."
+- **AI response (excerpt):** the recommendations it had listed, which it then implemented, for example:
+  > א. חמש לשוניות (tabs), בשמות של המטלה. *(ההמלצה שלי: מסך אחד ארוך קשה לניווט)*
+  > **שוויון:** כשלשתי שעות יש אותה שגיאה מוחלטת, המטלה דורשת סדר קבוע. אני מציע: קודם השגיאה המוחלטת מהגדולה לקטנה, ובשוויון לפי השעה, מהמוקדמת למאוחרת.
+
+  *Translation:* "A. Five tabs, named as in the assignment. (My recommendation: one long screen is hard to navigate.)
+  Ties: when two hours have the same absolute error, the assignment requires a fixed order. I suggest: absolute error
+  from largest to smallest, and on a tie by time, earliest first."
+
+  The other three: a coverage-by-hour chart with the nominal line in addition to the required tables; a wide
+  feature × penalty table with zeros marked and a filter for features that change; a bar chart of the 24 hourly mean
+  residuals around zero. Rows of the largest-errors table open their details on click.
+- **Decision:** Doron delegated the five choices to the AI and checked the result in the browser. All five were kept.
+  One detail was **corrected by the AI itself** during implementation: zeros were to be shaded with a pandas `Styler`, but
+  `Styler` imports matplotlib, which raised a `PyparsingDeprecationWarning` and failed
+  `pytest -W error::UserWarning`. Zeros are now shown as `0`, with a "Zero at penalties α" column.
+- **Code reference:** `app.py` → `page_inspect`, `_panel_coverage`, `_panel_regularisation` (`lasso_comparison`,
+  `comparison_display`), `_panel_history`, `_panel_largest_errors` (`largest_errors`, `picked_rank`),
+  `_panel_residuals`; `checks/test_inspect_screen.py`; commit `7ff0128` on branch `doron/5.5-inspect-screen`.
+- **Verification run:** `python -m pytest checks -W error::UserWarning` → **208 passed** in 170.77 s (0 failed,
+  0 skipped; 29 of them new in `checks/test_inspect_screen.py`). `python -m ruff check .` → All checks passed!
+  Manual check by Doron at `http://localhost:8502`: in *Largest errors*, clicking the third row changed the heading to
+  "Selected hour: 2012-09-08 16:00–16:59 (Saturday) · rank 3 of 10 · Ridge regression", with that hour's details below.
 
 ---
 
