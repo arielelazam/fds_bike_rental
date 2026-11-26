@@ -2,9 +2,11 @@
 DRAFT of report chapter 3 (task 7.3).
 Owners: Doron (3.1–3.6, completing Chapter 3 by agreement with Ariel and Or).
 Every number comes from artifacts/metrics.csv, artifacts/metrics_coverage.csv,
-artifacts/metrics_residuals_by_hour.csv, artifacts/predictions.csv, artifacts/validation_results.csv,
-artifacts/lasso_path.csv, artifacts/config.json, artifacts/data_audit.csv,
-artifacts/count_distribution.csv and artifacts/models/preprocessing.json.
+artifacts/metrics_residuals_by_hour.csv, artifacts/predictions.csv, artifacts/inputs.csv,
+artifacts/validation_results.csv, artifacts/lasso_path.csv, artifacts/config.json,
+artifacts/data_audit.csv, artifacts/count_distribution.csv, artifacts/models/baseline_table.csv and
+artifacts/models/preprocessing.json (secondary summaries over predictions.csv are reproduced by
+`python scripts/report_diagnostics.py`).
 -->
 
 # 3. Results
@@ -182,17 +184,18 @@ noisier than the 3,632-hour total), Poisson under-covers at every hour: 80% cove
 (width 58.66), reaching a maximum of 60.00% at 04:00 (width 6.07). At 95%, coverage stays at 1.99% at
 07:00, 5.30% at 06:00, and 13.16% at 17:00, reaching 82.00% only at 04:00 (width 9.19).
 
-Two observed facts explain why Poisson intervals miss so often. First, the counts are heavily
-overdispersed relative to $\text{Var} = \mu$: computing the Pearson dispersion
-$\frac{1}{n}\sum (y_i - \mu_i)^2 / \mu_i$ on `artifacts/predictions.csv` (documented in `ai_log.md`
-Entry 9) gives 37.66 on validation and 42.40 on test, compared with about 1 for a well-specified
-Poisson distribution. Because the Poisson law restricts standard deviation to $\sqrt{\mu}$, its mean
-80% width (37.47) is less than a third of the Bayesian width (124.58). Second, large log-link mean
-errors shift the intervals away from actual counts at rush hours (Section 3.1; for example, on
-`2012-08-01 08:00`, Poisson predicts $\mu = 1{,}018.40$ with 80% interval `[978, 1059]` when the
-recorded count is 681). *Hypothesis:* replacing Poisson with an overdispersed count model (such as
-negative binomial) and transforming lagged counts before the log link would address both defects
-(evaluated as a proposed change in Chapter 4).
+Two observed facts are consistent with why Poisson intervals miss so often. First, the counts are
+heavily overdispersed relative to $\text{Var} = \mu$: computing the Pearson dispersion
+$\frac{1}{n}\sum (y_i - \mu_i)^2 / \mu_i$ on `artifacts/predictions.csv` (`python scripts/report_diagnostics.py`;
+also `ai_log.md` Entry 9) gives 37.66 on validation and 42.40 on test, compared with about 1 for a
+well-specified Poisson distribution. Because the Poisson law restricts standard deviation to
+$\sqrt{\mu}$, its mean 80% width (37.47) is less than a third of the Bayesian width (124.58). Second,
+large log-link mean errors shift the intervals away from actual counts at rush hours (Section 3.1; for
+example, on `2012-08-01 08:00`, Poisson predicts $\mu = 1{,}018.40$ with 80% interval `[978, 1059]`
+when the recorded count is 681). *Hypothesis:* both overdispersion and a misspecified mean likely
+contribute to the 23.46% / 34.77% under-coverage; replacing Poisson with an overdispersed count model
+(such as negative binomial) and transforming lagged counts before the log link would address both
+defects (proposed as a validation exercise in Chapter 4).
 
 ### Reading Bayesian intervals against its Gaussian variance assumption
 
@@ -213,12 +216,12 @@ commute hours (80% coverage drops to 13.25% at 09:00, 17.76% at 17:00, 27.15% at
 08:00; 95% coverage drops to 28.29% at 17:00 and 29.80% at 09:00).
 
 Even overall, Bayesian under-covers by 7.70 percentage points at 80% and 11.35 percentage points at
-95%. Computing `var(actual - raw_mean)` on `artifacts/predictions.csv` shows that raw residual
-variance increased from the training estimate $\sigma^2 = 2{,}349.13$ to 5,297.01 on validation
-(2.255× training) and 5,387.59 on test (2.293× training). *Hypothesis:* together with the repeated
-rush-hour bias documented in Section 3.6 (under-prediction at 07:00, 08:00, and 17:00; over-prediction
-at 09:00), this growth in demand scale after training causes a fixed training-estimated $\sigma^2$ to
-understate late-2012 spread at high-volume hours.
+95%. Evaluating Bayesian unclipped raw-residual variance (`ddof = 0`, `python scripts/report_diagnostics.py`
+on `artifacts/predictions.csv`) shows an increase from the training estimate $\sigma^2 = 2{,}349.13$ to
+5,297.01 on validation (2.255× training) and 5,387.59 on test (2.293× training). *Hypothesis:*
+together with the repeated rush-hour bias documented in Section 3.6 (under-prediction at 07:00, 08:00,
+and 17:00; over-prediction at 09:00), this growth in demand scale after training causes a fixed
+training-estimated $\sigma^2$ to understate late-2012 spread at high-volume hours.
 
 ## 3.3 Lasso regularisation experiment
 
@@ -482,27 +485,30 @@ loses share, led by `[0, 30.45)` (−8.24 percentage points, from 23.87% to 15.6
 range (bins 2–4 combined: −14.76 pp). Every bin from 213.15 upward (bins 7–20) gains share. Overall,
 hours below 243.6 rentals fall from 77.82% in training to 50.14% in validation, while hours at or
 above 243.6 more than double from 22.18% to 49.86%. The single largest upward move is in the overflow
-bin `[609, ∞)`, which rises ninefold (9.02×) from 1.01% (117 training hours, by definition the top 1%)
-to 9.15% (202 validation hours).
+bin `[609, ∞)`, which rises ninefold (9.02×) from 1.01% (117 training hours — about the top 1%, since
+the bin starts at the training 99th percentile `609.0`) to 9.15% (202 validation hours).
 
 ### Relation to validation performance and limits of TV
 
-This upward shift puts three validation results from earlier sections in context. Calendar-only models
-with fixed training weights and no year predictor — the seasonal baseline (validation MAE 123.8847)
-and calendar-only Ridge (115.1690, Section 3.4) — have no way to follow a period in which almost half
-of all hours exceed 243.6 rentals and 9.15% exceed the training 99th percentile. By contrast,
-full-input Ridge (50.2284), Bayesian (50.2302), and Lasso (50.2313) receive updated lagged counts
-during replay and adapt to the higher demand level without refitting. *Hypothesis:* placing 9.15% of
-validation hours above the training 99th percentile also widens absolute count fluctuations —
-consistent with Bayesian validation residual variance rising to 2.255× the training $\sigma^2$
-estimate (Section 3.2) — and pushes Poisson's log-link linear predictor beyond its training range
-(validation MAE 83.9607).
+This upward shift puts three validation results from earlier sections in context. Calendar-only Ridge
+includes the 12 `month=*` indicators so it can follow seasonal differences already present in training
+(May–July 2011), but with no year predictor and no history inputs it cannot follow a level shift that
+the training calendar cells did not contain; *interpretation:* this upward shift helps explain why both
+the seasonal baseline (validation MAE 123.8847) and calendar-only Ridge (115.1690, Section 3.4) lag
+behind a validation period where nearly half of all hours are at or above 243.6 rentals and 9.15% are
+at or above the training 99th percentile (`609`). By contrast, full-input Ridge (50.2284), Bayesian
+(50.2302), and Lasso (50.2313) receive updated lagged counts during replay and adapt to the higher
+demand level without refitting. *Hypothesis:* placing 9.15% of validation hours at or above the
+training 99th percentile also widens absolute count fluctuations — consistent with Bayesian validation
+unclipped residual variance (`ddof = 0`, `scripts/report_diagnostics.py`) rising to 2.255× the training
+$\sigma^2$ estimate (Section 3.2) — and pushes Poisson's log-link linear predictor beyond its training
+range (validation MAE 83.9607).
 
 A high TV distance alone does not establish a cause or prove model failure. The training period covers
 16 months spanning two winters (`Jan 2011` – `Apr 2012`), whereas validation covers three summer
-months (`May` – `Jul 2012`), so seasonal mix and multi-year system growth are confounded inside
-$\text{TV} = 0.2846$. Whether any model degrades under the shift has to be assessed from forecast
-errors and residual diagnostics (Sections 3.1–3.2 and 3.6), not from TV by itself.
+months (`May` – `Jul 2012`), so seasonal mix and possible growth between 2011 and 2012 are confounded
+inside $\text{TV} = 0.2846$. Whether any model degrades under the shift has to be assessed from
+forecast errors and residual diagnostics (Sections 3.1–3.2 and 3.6), not from TV by itself.
 
 ## 3.6 Largest errors and hourly residuals
 
@@ -535,14 +541,15 @@ absolute error with ties broken by earlier timestamp.
 Largest errors**.*
 
 All ten misses exceed 304 rentals/hour (304.56 to 413.80, more than six times Ridge's overall test MAE
-of 48.96), and all ten fall at commute transition hours: five in the morning (`08:00` four times,
-`09:00` once) and five in the late afternoon or evening (`16:00` once, `17:00` three times, `19:00`
-once). None occur overnight or at midday. Signs are mixed — six over-predictions and four
-under-predictions — and both directions occur at the same clock hour. At `08:00`, three cases
-under-predict by +331.69 to +347.22 rentals while `2012-10-02 08:00` over-predicts by −413.80; at
-`17:00`, `2012-09-25` under-predicts by +390.81 while `2012-10-07` and `2012-10-19` over-predict by
-−328.21 and −313.33. Three individual cases from this table are examined with their full input rows
-from `artifacts/inputs.csv` in Chapter 4.
+of 48.96), and all ten fall at 08:00–09:00 or 16:00–19:00 (`08:00` four times, `09:00` once, `16:00`
+once, `17:00` three times, `19:00` once). Eight are on working days, and the two non-working-day cases
+(`2012-09-08 16:00` Saturday and `2012-10-07 17:00` Sunday, both `workingday = 0` in
+`artifacts/inputs.csv`) are both over-predictions. None occur overnight or at midday. Signs are mixed —
+six over-predictions and four under-predictions — and both directions occur at the same clock hour. At
+`08:00`, three cases under-predict by +331.69 to +347.22 rentals while `2012-10-02 08:00` over-predicts
+by −413.80; at `17:00`, `2012-09-25` under-predicts by +390.81 while `2012-10-07` and `2012-10-19`
+over-predict by −328.21 and −313.33. Three individual cases from this table are examined with their
+full input rows from `artifacts/inputs.csv` in Chapter 4.
 
 ### Mean signed residuals by hour of day
 
@@ -568,17 +575,18 @@ over-prediction: `09:00` (−45.39, $n=151$), `19:00` (−34.31, $n=152$), `20:0
 `18:00` (−19.22, $n=152$).
 
 Because $\bar{r}_h$ is a signed average, opposite-sign misses cancel inside each hour. Comparing
-$\bar{r}_h$ with per-hour MAE computed from `artifacts/predictions.csv` shows how large the cancelled
-errors are: at `17:00`, the signed mean is +36.34 while hourly MAE is 141.23; at `09:00`, the signed
-mean is −45.39 while MAE is 122.33; at `07:00` and `08:00`, signed means are +50.08 and +45.86 while
-MAE reaches 109.99 and 109.49; and at `18:00`, a signed mean of −19.22 sits beneath an hourly MAE of
-60.80.
+$\bar{r}_h$ with per-hour MAE computed from `artifacts/predictions.csv` (`python scripts/report_diagnostics.py`)
+shows how large the cancelled errors are: at `17:00`, the signed mean is +36.34 while hourly MAE is
+141.23; at `09:00`, the signed mean is −45.39 while MAE is 122.33; at `07:00` and `08:00`, signed
+means are +50.08 and +45.86 while MAE reaches 109.99 and 109.49; and at `18:00`, a signed mean of
+−19.22 sits beneath an hourly MAE of 60.80.
 
 *Hypothesis:* Ridge encodes `hour` and `workingday` additively without `hour × workingday` interaction
-terms (Section 2.3), so each `hour=*` coefficient averages over two distinct daily shapes: sharp
-morning and evening commute peaks on working days, and a single midday curve on weekends and holidays.
-That additive compromise would naturally under-predict sharp working-day ramp-ups (`07:00`, `08:00`,
-`17:00`) and over-predict the steep drop-offs immediately after (`09:00`, `18:00`–`19:00`), while
-producing large opposite-sign errors whenever a weekend or a disrupted working day breaks the usual
-pattern. Chapter 4 evaluates adding `hour × workingday` interactions as a concrete improvement to test
-on validation.
+terms (Section 2.3), so each `hour=*` coefficient averages over two distinct daily shapes seen in
+`artifacts/models/baseline_table.csv`: working-day training means peak at 392.00 (08:00) and 428.13
+(17:00), whereas non-working-day training means are only 83.05 at 08:00 and 268.74 at 17:00, peaking
+instead at 305.19 at 13:00. That additive compromise would naturally under-predict sharp working-day
+ramp-ups (`07:00`, `08:00`, `17:00`) and over-predict the steep drop-offs immediately after (`09:00`,
+`18:00`–`19:00`), while over-predicting non-working-day afternoon hours (as in the two weekend cases
+above). This pattern was found on test residuals; Chapter 4 proposes `hour × workingday` interactions
+and describes how a validation exercise would test them while keeping the submitted model unchanged.
