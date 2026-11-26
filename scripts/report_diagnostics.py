@@ -145,6 +145,22 @@ def bayesian_variance_decomposition(pred: pd.DataFrame, period: str = "test") ->
     }
 
 
+def ridge_hourly_diagnostics(pred: pd.DataFrame, period: str) -> pd.DataFrame:
+    """Per-hour mean signed residual and MAE for Ridge in one period (periods kept separate)."""
+    sub = pred[(pred["period"] == period) & (pred["model"] == "ridge")].copy()
+    if sub.empty:
+        raise ValueError(f"No ridge rows for period '{period}'")
+    sub["hour"] = pd.to_datetime(sub["timestamp"]).dt.hour
+    grouped = (
+        sub.groupby("hour")
+        .agg(mean_residual=("signed_error", "mean"), mae=("abs_error", "mean"), n=("abs_error", "size"))
+        .reindex(range(24))
+        .reset_index()
+    )
+    grouped["n"] = grouped["n"].fillna(0).astype(int)
+    return grouped
+
+
 def format_report(art_dir: Path) -> str:
     """Compute all secondary report diagnostics from `art_dir` and return a readable text report."""
     pred, config = load_saved_inputs(art_dir)
@@ -153,6 +169,8 @@ def format_report(art_dir: Path) -> str:
     clip_test = clipping_and_bounds_summary(pred, period="test")
     tail_test = poisson_tail_summary(pred, period="test", top_n=3)
     bvar_test = bayesian_variance_decomposition(pred, period="test")
+    ridge_val = ridge_hourly_diagnostics(pred, period="validation")
+    ridge_test = ridge_hourly_diagnostics(pred, period="test")
 
     lines = [
         f"Secondary report diagnostics (source: {art_dir})",
@@ -182,6 +200,12 @@ def format_report(art_dir: Path) -> str:
             f"{bvar_test['var_coef_median']:.4f}/{bvar_test['var_coef_max']:.4f}  "
             f"max_coef_share={bvar_test['max_coef_share_pct']:.2f}%"
         ),
+        "",
+        "6. Ridge hourly mean signed residual and MAE (validation):",
+        ridge_val.to_string(index=False),
+        "",
+        "7. Ridge hourly mean signed residual and MAE (test):",
+        ridge_test.to_string(index=False),
     ]
     return "\n".join(lines) + "\n"
 

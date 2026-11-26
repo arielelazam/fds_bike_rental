@@ -121,6 +121,28 @@ def test_real_artifacts_diagnostics_match_report_values():
     bvar = rd.bayesian_variance_decomposition(pred, period="test")
     assert bvar["max_coef_share_pct"] == pytest.approx(2.64, abs=0.01)
 
+    rval = rd.ridge_hourly_diagnostics(pred, period="validation").set_index("hour")
+    assert rval.loc[7, "mean_residual"] == pytest.approx(64.69, abs=0.01)
+    assert rval.loc[8, "mean_residual"] == pytest.approx(41.64, abs=0.01)
+    assert rval.loc[9, "mean_residual"] == pytest.approx(-38.44, abs=0.01)
+    assert rval.loc[17, "mean_residual"] == pytest.approx(65.23, abs=0.01)
+    assert rval.loc[18, "mean_residual"] == pytest.approx(0.54, abs=0.01)
+    assert rval.loc[19, "mean_residual"] == pytest.approx(-22.66, abs=0.01)
+
+    rtest = rd.ridge_hourly_diagnostics(pred, period="test").set_index("hour")
+    assert rtest.loc[17, "mae"] == pytest.approx(141.23, abs=0.01)
+    assert rtest.loc[9, "mae"] == pytest.approx(122.33, abs=0.01)
+
+
+def test_ridge_hourly_diagnostics_synthetic_and_period_isolation():
+    pred, _ = _synthetic_predictions()
+    out = rd.ridge_hourly_diagnostics(pred, period="test").set_index("hour")
+    assert len(out) == 24
+    assert out.loc[0, "mean_residual"] == pytest.approx(5.0)
+    assert out.loc[1, "mean_residual"] == pytest.approx(-5.0)
+    assert out.loc[1, "mae"] == pytest.approx(5.0)
+    assert out.loc[5, "n"] == 0
+
 
 def _dir_hashes(directory: Path) -> dict[str, str]:
     return {
