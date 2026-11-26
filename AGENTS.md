@@ -16,6 +16,8 @@ with five statistical models, plus a written report, a screen recording and `ai_
   implementation of the five methods, justified choices, accurate uncertainty and diagnostics, dashboard
   usability, reproducibility, evidence-based written reasoning, and **checked** AI-assisted development.
   There is no oral defence. Only the submitted material counts.
+- **Current state and what is left: [PROJECT_PLAN.md](PROJECT_PLAN.md) §9.** The code is complete; the work now is
+  the report, drafted section by section in the order of [reports/OUTLINE.md](reports/OUTLINE.md) (see §7 below).
 - Tasks, owners and status: [PROJECT_PLAN.md](PROJECT_PLAN.md) §3. Team decisions: §7 (also in `config.json`).
   Every output file and column: [docs/outputs.md](docs/outputs.md). Before planning, check `git log` and
   `gh pr list` to see the current state.

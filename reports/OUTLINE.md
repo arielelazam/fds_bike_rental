@@ -15,6 +15,22 @@ Rules for every chapter:
   and an index, `reports/figures/README.md`, naming each figure's source file and app panel. The folder is
   git-ignored, so regenerate locally rather than editing or committing a figure.
 
+## Drafting order (agreed 2026-11-26)
+
+Each step follows AGENTS.md §7: the assistant says what the PDF asks for, drafts the section, explains it, and the
+owner corrects or approves before the commit. A correction by the owner goes into `ai_log.md`.
+
+| Step | Section | Works with the assistant | Note |
+| --- | --- | --- | --- |
+| 1 | 3.3 Lasso experiment (p.18) | Doron | |
+| 2 | 3.4 History experiment (p.19) | Doron | |
+| 3 | 2.4–2.6 Models, selection, Bayesian example (pp.8–13) | Ariel | the base chapter 3 rests on |
+| 4 | 3.1–3.2 Point errors, Poisson score, coverage (pp.14, 16–17) | Ariel | |
+| 5 | Chapter 1, including the AI-assistance statement (pp.2, 15, 22, 25) | Ariel | rewrite of the #62 draft |
+| 6 | 2.1–2.3, 3.5–3.6, chapter 4 | Or | only with Or taking part |
+| 7 | Cross-review against `artifacts/` and the PDF; assemble `report.pdf` | all | |
+| 8 | Recording, final README links, clean run, tag `v1.0` | Ariel | |
+
 ## Owners and dates
 
 Each chapter is a Markdown file in `reports/`, assembled into `report.pdf` at the end. The task split is the one
