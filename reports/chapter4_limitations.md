@@ -1,8 +1,10 @@
 <!--
 DRAFT of report chapter 4 (task 7.4).
 Owner: Doron (taking Chapter 4 by agreement with Or).
-Every number in 4.1 comes from artifacts/predictions.csv, artifacts/inputs.csv,
-artifacts/models/coefficients.csv, artifacts/metrics_residuals_by_hour.csv and data/raw/hour.csv.
+Every number in 4.1–4.4 comes from artifacts/predictions.csv, artifacts/inputs.csv,
+artifacts/models/coefficients.csv, artifacts/metrics_residuals_by_hour.csv,
+artifacts/metrics_coverage.csv, artifacts/config.json, data/raw/hour.csv,
+docs/checks_record.md and the pytest suite in checks/.
 -->
 
 # 4. Limitations and improvements
@@ -177,8 +179,98 @@ lower endpoints.
 
 ## 4.3 Modelling assumptions
 
-*[In progress.]*
+Four core assumptions govern this system, and each limits how the forecasts should be interpreted:
+
+1. **Immediate hourly availability (PDF p. 3).** Input construction assumes that at the start of hour
+   $t$ (for example, 08:00), both the rental total and the weather summary of the just-completed hour
+   $t - 1\text{h}$ (07:00) are immediately available with zero reporting delay. In live operations,
+   docking telemetry or weather-feed latency could make $t - 1\text{h}$ unavailable at issue time,
+   forcing either a longer minimum lag or frequent fallback to training medians. In addition, the data
+   report system-wide counts only; the dashboard does not model station-level bike availability.
+2. **Gaussian count approximation and homoscedasticity (PDF p. 12).** Ridge, Lasso, and Bayesian
+   linear regression approximate non-negative integer counts with a continuous linear mean — requiring
+   zero-clipping on 160–161 test hours — and Bayesian intervals assume symmetric constant-variance
+   Gaussian errors $\mathcal{N}(\mu_*, \sigma^2 + \phi^\top S\phi)$. Keeping negative lower endpoints
+   (878 test hours at 80%, 1,097 at 95%) avoids silently distorting the Gaussian interval definition,
+   while making visible where constant-variance symmetry breaks down at low overnight counts and high
+   commute peaks (Section 3.2).
+3. **Poisson variance-equals-mean and fixed-$\mu$ intervals (PDF pp. 10, 14, 17).** The Poisson model
+   forces $\text{Var}(Y \mid x) = \mu(x)$ and treats the fitted mean $\mu$ as known without parameter
+   uncertainty when computing quantiles and negative log-probability. Because actual hourly counts are
+   strongly overdispersed (Pearson dispersion 37.66 on validation and 42.40 on test), this assumption
+   is violated and produces intervals that cover only 23.46% / 34.77% of test hours.
+4. **Fixed training-only parameters under shifting demand (PDF pp. 5, 20).** All learned parameters —
+   imputation medians, scaling means and standard deviations, regression weights, and Bayesian
+   $\sigma^2$ — remain frozen from `2011-01-01` – `2012-04-30`, and `yr` is excluded. Lagged counts
+   allow point predictions to follow higher 2012 demand without retraining, but fixed training error
+   variance ($\sigma^2 = 2{,}349.13$ vs. test residual variance `5,387.59`) and log-link weights do
+   not rescale automatically when demand grows.
 
 ## 4.4 Executed correctness checks
 
-*[In progress.]*
+A successful dashboard launch alone does not establish time availability, frozen selection, or valid
+uncertainty arithmetic. Correctness is verified through **214 automated pytest checks** across 16 test
+modules in `checks/` (0 failed, 0 skipped on `main` with `-W error::UserWarning`), a clean-environment
+reproduction run, and a manual browser verification (`docs/checks_record.md`).
+
+### Time availability, missing hours, and frozen selection
+
+- **Prediction boundary (`checks/test_leakage_and_missing.py`, `checks/test_runtime_forecast.py`):**
+  Altering the target hour's count and weather, or any later hour's rows, produces zero change in raw
+  inputs or forecasts across all five models
+  (`test_changing_target_hour_and_future_rows_does_not_change_inputs_or_forecast`,
+  `test_changing_the_target_hour_or_later_hours_does_not_change_the_runtime_forecast`). Altering an
+  eligible earlier hour updates only its matching history column
+  (`test_changing_earlier_hour_updates_matching_history_feature`).
+- **Exact-timestamp lookup and data audit (`checks/test_data.py`, `checks/test_leakage_and_missing.py`):**
+  Tests confirm that `data.load_hourly` removes `instant`, `casual`, and `registered` on load and
+  enforces the documented invalid-target and duplicate rules. For the PDF p. 4 gap (`2011-01-02 06:00`),
+  `previous_hour_count` is flagged missing rather than taking `04:00`'s count of 3
+  (`test_missing_previous_hour_is_flagged_not_shifted`). A recorded zero stays zero with missing flag
+  `False`; counts `1..24` give a 24-hour mean of `12.5` while removing one timestamp marks the mean
+  missing; `weekday` follows UCI's `Sunday = 0` convention; and the PDF p. 15 worked replay
+  (`2012-08-01 08:00`) reproduces every required input value and source timestamp.
+- **Training-only fit and frozen reload parity (`checks/test_preprocessor.py`, `checks/test_pipeline.py`,
+  `checks/test_model_selection.py`, `checks/test_runtime_forecast.py`):** Tests verify that changing
+  test outcomes alters no training median, scaling statistic, fitted weight, or selected default
+  (`test_changing_test_outcomes_does_not_change_any_choice`), that `artifacts/config.json` is written
+  before test replay (`test_frozen_config_is_on_disk_before_test_replay`), that both reloaded `.joblib`
+  objects and readable CSV/JSON companions reproduce `artifacts/predictions.csv`, and that the app's
+  runtime forecast matches `artifacts/predictions.csv` within `prediction_tolerance = 1e-6` for every
+  test hour and every model
+  (`test_runtime_forecast_equals_predictions_csv_for_every_test_hour_and_model`).
+
+### Numerical metrics and uncertainty calculations
+
+- **Point scores, NLL, coverage, and TV (`checks/test_numerical.py`, `checks/test_metrics.py`):**
+  Independent hand-checked examples confirm MAE = `2.0` and RMSE = $\sqrt{14/3} \approx 2.160$
+  (PDF p. 16; `test_mae_rmse`), inclusive-bound coverage = `2/3` including an outcome equal to an
+  endpoint while preserving negative Gaussian bounds (`test_interval_coverage_inclusive_bounds`,
+  `test_coverage_keeps_negative_gaussian_bounds_and_both_ends_inclusive`), stable Poisson negative
+  log-probability (`test_poisson_nll_equals_the_formula`, finite at large counts), and total variation
+  distance `0.20` on the PDF p. 20 example (`test_total_variation_pdf_example`).
+- **Poisson and Bayesian uncertainty (`checks/test_numerical.py`, `checks/test_bayesian.py`,
+  `checks/test_models.py`):** Poisson intervals are verified against `scipy.stats.poisson.ppf`
+  (`test_poisson_interval_matches_scipy`). The Bayesian posterior and predictive helper matches the
+  PDF p. 12 worked example (mean `4`, coefficient variance `2`, noise variance `1`, total variance `3`),
+  checks posterior covariance symmetry and non-negative predictive variance, uses linear solves rather
+  than explicit matrix inversion, and retains negative Gaussian endpoints without truncation
+  (`test_bayesian_posterior_and_predictive`, `checks/test_bayesian.py`).
+
+### Dashboard, clean-environment reproduction, and manual check
+
+Automated screen tests (`checks/test_app_shell.py`, `test_data_overview.py`, `test_forecast_screen.py`,
+`test_compare_models.py`, `test_inspect_screen.py`, `test_make_figures.py`) verify that no outcome is
+shown before **Reveal**, changing hour or model clears previous state, missing hours cannot be
+selected, non-distributional models show **Unavailable**, and CSV downloads equal the displayed and
+saved rows exactly (`float_precision="round_trip"`).
+
+In the clean-environment reproduction run (`docs/checks_record.md` §6.4, 2026-11-26, fresh clone on
+Windows / Python 3.13.5), regenerating `artifacts/` from `data/raw/hour.csv` completed in **7.64 s**
+and matched every committed prediction, metric, coefficient, audit count, and frozen setting (only
+`train_seconds` differed); three Windows setup snags uncovered during the run were fixed directly in
+`README.md`. A manual browser walk-through (`docs/checks_record.md` §6.5, PDF p. 23 §4) then verified
+single-hour replay and Reveal (`2012-08-01 08:00`, Ridge `664.38` vs. saved `664.377497`, actual `681`),
+model switching to Bayesian (`[602.04, 726.69]` / `[569.05, 759.68]`), largest-error inspection (rank 2,
+`2012-09-25 17:00`), exact CSV download parity (168 rows), and clear handling of an unavailable date
+(`2012-10-29`, 23 missing hours unselectable).
