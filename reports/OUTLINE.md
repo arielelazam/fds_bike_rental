@@ -11,6 +11,9 @@ Rules for every chapter:
 - Keep observed facts apart from hypotheses. Never invent an event or a weather cause (PDF p.21).
 - Selection and settings rest on validation. Test results are reported, never used to choose.
 - Refer to the app panel that shows each result (PDF p.25: "Refer to the corresponding app panels and saved results").
+- Figures: run `python scripts/make_figures.py` (a few seconds; it reads only `artifacts/`). It writes the PNG files
+  and an index, `reports/figures/README.md`, naming each figure's source file and app panel. The folder is
+  git-ignored, so regenerate locally rather than editing or committing a figure.
 
 ## Owners and dates
 

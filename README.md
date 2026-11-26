@@ -181,7 +181,7 @@ In VS Code, select the interpreter with `Ctrl+Shift+P` → *Python: Select Inter
 ├── data/raw/              # hour.csv (downloaded, git-ignored)
 ├── notebooks/             # EDA (one owner per notebook: NN-<name>-topic.ipynb)
 ├── reports/               # report chapters, OUTLINE.md, figures/; report.pdf at the end
-├── scripts/               # download_data.py, make_dummy_artifacts.py (placeholder files for UI work)
+├── scripts/               # download_data.py, make_figures.py (report figures), make_dummy_artifacts.py (UI placeholders)
 ├── docs/                  # the assignment PDF, SPEC.md (partial Hebrew translation), outputs.md, checks_record.md
 ├── ai_log.md              # AI usage log (≥ 6 entries)
 ├── AGENTS.md, CLAUDE.md   # working rules for AI coding assistants
