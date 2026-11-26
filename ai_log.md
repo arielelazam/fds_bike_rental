@@ -14,7 +14,7 @@ Team rules:
 | 1 | Design | Or | 1.1/1.3 how the audit sees dropped rows | **Yes, corrected** (entry 5) | ✅ |
 | 2 | Design | Doron | 5.5 layout and rules of the Inspect model behaviour screen | No (one detail corrected in implementation) | ✅ |
 | 3 | Implementation | Ariel | 5.4 Compare models screen | No | ✅ |
-| 4 | Implementation | Doron | to be chosen by Doron (3.4 was implemented by Or; e.g. a 5.5 panel) | | open |
+| 4 | Implementation | Doron | 7.5 / 3.2 reproducible report diagnostics script and checks | No | ✅ |
 | 5 | Checking | Or | Review of #61: running with warnings as errors | **Yes, corrected** | ✅ |
 | 6 | Debugging | Ariel | 5.4 download-equals-display check | **Yes, corrected** | ✅ |
 | 7 | Debugging | Or | 0.2 environment: install fails on Python 3.14 | No | ✅ |
@@ -119,6 +119,50 @@ Team rules:
   waits for real artifacts). The tests assert exact equality between the displayed table and `metrics.csv`, and between
   the downloaded bytes, the displayed rows and the saved test rows, including a range that spans the 36-hour gap of
   2012-10-29/30.
+
+---
+
+### Entry 4 — Implementation — reproducible report diagnostics script and checks (tasks 7.5, 3.2)
+
+- **Author:** Doron
+- **Date:** 2026-11-26
+- **Task:** Replace the ad-hoc one-off command that produced the secondary report diagnostics (Poisson Pearson
+  dispersion, Bayesian residual-variance ratio vs. training $\sigma^2$, negative raw-mean and negative
+  lower-bound counts, and Poisson forecast tail) with a tested, read-only script (`scripts/report_diagnostics.py`)
+  so every number quoted in Chapter 3 comes from a reproducible repository command (`reports/OUTLINE.md`, PDF
+  pp.17, 25).
+- **Prompt sent:**
+  > תבנה לי את סקריפט האבחון עם קובץ הבדיקות. הקלטים והכללים שחייבים להישמר הם החיזויים, הקינפוג עם round trip, מבלי לאמן מחדש, בלי לשנות את הארטיפקטים, והפרדה בין האימות למבחן. הפלט והבדיקות הם מדד הפיזור של פואסון, יחס שונות השארית הבייסיאנית, לספור את הקצוות שליליים וזנב פואסון, וכמובן בדיקות על הנתונים האמיתיים.
+
+  *Translation:* "Build me the diagnostics script with the test file. The inputs and rules that must be kept are
+  the predictions, the config with round trip, without retraining, without modifying the artifacts, and
+  separation between validation and test. The output and tests are the Poisson dispersion metric, the Bayesian
+  residual variance ratio, counting the negative endpoints and the Poisson tail, and of course tests on the real
+  data."
+- **AI response (excerpt):** implemented `scripts/report_diagnostics.py` and `checks/test_report_diagnostics.py`
+  on a dedicated branch from `main`, reading only `artifacts/predictions.csv` (`float_precision="round_trip"`)
+  and `artifacts/config.json`:
+  - Pure validated helpers `pearson_dispersion(actual, mu)` and `bayesian_variance_ratio(actual, raw_mean, sigma2_train)`
+    (using `ddof=0` to match training $\sigma^2$ estimation in Decision 1), rejecting non-positive $\mu$ or $\sigma^2$,
+    non-finite values, or mismatched lengths.
+  - Period-separated summaries `dispersion_summary`, `clipping_and_bounds_summary`, `poisson_tail_summary`
+    (deterministic sort by `abs_error` desc, `timestamp` asc), and `bayesian_variance_decomposition`.
+  - Unit tests verifying exact hand-calculated values, period isolation (mutating test rows leaves validation
+    diagnostics bit-for-bit identical), real-artifact agreement with Chapter 3, and a SHA-256 directory check
+    proving the CLI modifies zero files in `artifacts/`.
+- **Decision:** Accepted. Every constraint stated in the prompt (`float_precision="round_trip"`, no retraining,
+  no writes to `artifacts/`, strict validation/test separation, and real-data verification) is enforced by an
+  executable pytest check.
+- **Code reference:** `scripts/report_diagnostics.py`, `checks/test_report_diagnostics.py`; branch
+  `doron/7.5-report-diagnostics-and-ai-log`.
+- **Verification run:**
+  - `.venv\Scripts\python.exe scripts/report_diagnostics.py` → exited 0; validation (`n=2208`): Poisson Pearson
+    dispersion `37.660097`, Bayesian variance ratio `2.254881`; test (`n=3632`): Poisson Pearson dispersion
+    `42.397195`, Bayesian variance ratio `2.293437`, negative raw means `160` (Ridge/Bayesian) / `161` (Lasso),
+    Bayesian negative lower endpoints `878` (80%) / `1,097` (95%), Poisson `max_mu=2531.5008`, `n_mu_gt_1000=207`,
+    `n_abs_error_gt_500=109`.
+  - `.venv\Scripts\python.exe -m pytest checks/test_report_diagnostics.py -W error::UserWarning -v` →
+    **7 passed in 0.76s** (0 failed, 0 skipped).
 
 ---
 
