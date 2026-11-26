@@ -134,7 +134,9 @@ def require_frozen(frozen: dict) -> None:
 #   6. require_frozen, then replay validation + test with the RELOADED models (outcome attached
 #      after predicting)                  -> predictions.csv, metrics.csv,
 #                                            metrics_coverage.csv, metrics_residuals_by_hour.csv
-# Still open: Lasso path / history experiment rows (4.4, 4.5); readable model companions (4.6, after 3.x).
+# The Lasso penalty and Ridge input-set experiments (4.4, 4.5) run in stage 4, before the freeze, and add their
+# rows to validation_results.csv (Lasso coefficients -> lasso_path.csv). Stage 5 also writes readable copies of
+# every fitted model to models/ (4.6).
 
 PREDICTION_COLUMNS = (
     "timestamp", "period", "model", "raw_mean", "point", "actual", "signed_error", "abs_error",
