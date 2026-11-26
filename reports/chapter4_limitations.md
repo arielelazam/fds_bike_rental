@@ -6,7 +6,8 @@ artifacts/models/coefficients.csv, artifacts/models/baseline_table.csv,
 artifacts/metrics_residuals_by_hour.csv, artifacts/metrics_coverage.csv, artifacts/config.json,
 data/raw/hour.csv, docs/checks_record.md and checks/. Secondary summary diagnostics computed over
 artifacts/predictions.csv are reproduced by `python scripts/report_diagnostics.py` (PR #95); the
-training-period humidity share on data/raw/hour.csv is recorded in ai_log.md Entry 10.
+training-period humidity share is computed directly on data/raw/hour.csv via
+`(train["hum"] >= 0.83).mean()`.
 -->
 
 # 4. Limitations and improvements
@@ -35,15 +36,16 @@ inputs in any case). Sources: `artifacts/predictions.csv` and `artifacts/inputs.
 **Observed evidence.** This is Ridge's largest test error (rank 1). The target is a Tuesday working day
 with zero missing inputs. Its 24-hour and 168-hour count lags are similar to typical weekday morning
 peaks (`previous_day_count = 784` on 1 October 08:00; `previous_week_count = 805` on 25 September
-08:00), while `previous_hour_count = 260` at 07:00 (above the training `(07:00, workingday=1)` mean of
-231.38 in `artifacts/models/baseline_table.csv`) and `previous_24_hour_mean = 273.04`. In
+08:00), while the preceding hour recorded `previous_hour_count = 260` at 07:00 (above the training
+`(07:00, workingday=1)` mean of 231.38 in `artifacts/models/baseline_table.csv`), with
+`previous_24_hour_mean = 273.04`. In
 `data/raw/hour.csv`, `weathersit = 3` (the dataset's light-rain/snow/thunderstorm category) is recorded
 continuously from 06:00 through 11:00 — including at 07:00 (`t − 1h`, already observable at issue time)
 — alongside low counts throughout the morning (`179` at 06:00, `260` at 07:00, `134` at 08:00, `86` at
 09:00; `ai_log.md` Entry 10). The model does not receive `weathersit`; its previous-hour weather inputs
 are `temp = 0.58`, `hum = 0.83`, and `windspeed = 0.1045`. High humidity alone does not separate this
-morning from normal mornings: 20.2% of training hours have `hum ≥ 0.83` (`(train["hum"] >= 0.83).mean()`
-on `data/raw/hour.csv`, `ai_log.md` Entry 10), and the very next morning (`2012-10-03 08:00`) also
+morning from normal mornings: 20.22% of training hours have `hum ≥ 0.83` (`(train["hum"] >= 0.83).mean()`
+on `data/raw/hour.csv`), and the very next morning (`2012-10-03 08:00`) also
 recorded `hum = 0.88` with `weathersit = 2` and 809 rentals. In terms of the hourly residual pattern
 (Section 3.6), this over-prediction of −413.80 runs opposite to Ridge's average +45.86
 under-prediction at 08:00.
