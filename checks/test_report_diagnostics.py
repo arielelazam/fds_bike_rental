@@ -112,10 +112,12 @@ def test_real_artifacts_diagnostics_match_report_values():
     assert clip.loc["bayesian", "n_negative_lower80"] == 878
     assert clip.loc["bayesian", "n_negative_lower95"] == 1097
 
+    # Note: these checks pin the committed artifacts/predictions.csv; Poisson raw_mean can drift
+    # by up to ~0.03 across machines on a fresh regeneration, so max_mu uses abs=0.05.
     tail = rd.poisson_tail_summary(pred, period="test", top_n=3)
     assert tail["n_mu_gt_1000"] == 207
     assert tail["n_abs_error_gt_500"] == 109
-    assert tail["max_mu"] == pytest.approx(2531.5008, abs=1e-3)
+    assert tail["max_mu"] == pytest.approx(2531.5008, abs=0.05)
     assert tail["top_errors"].iloc[0]["timestamp"] == "2012-09-11 18:00:00"
 
     bvar = rd.bayesian_variance_decomposition(pred, period="test")
