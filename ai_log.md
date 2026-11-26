@@ -11,16 +11,43 @@ Team rules:
 
 | # | Category | Author | Task | Rejected/corrected? | Status |
 |---|----------|--------|------|---------------------|--------|
-| 1 | Design | Or | 2.2 history lookup (suggested) | | open |
+| 1 | Design | Or | 1.1/1.3 how the audit sees dropped rows | **Yes, corrected** (entry 5) | ✅ |
 | 2 | Design | Doron | to be chosen by Doron (3.5 was implemented by Ariel; e.g. 5.5 screen 4 design) | | open |
 | 3 | Implementation | Ariel | 5.4 Compare models screen | No | ✅ |
 | 4 | Implementation | Doron | to be chosen by Doron (3.4 was implemented by Or; e.g. a 5.5 panel) | | open |
-| 5 | Checking | Or | 2.6 / 6.1 leakage and missing-hour checks (suggested) | | open |
+| 5 | Checking | Or | Review of #61: running with warnings as errors | **Yes, corrected** | ✅ |
 | 6 | Debugging | Ariel | 5.4 download-equals-display check | **Yes, corrected** | ✅ |
+| 7 | Debugging | Or | 0.2 environment: install fails on Python 3.14 | No | ✅ |
 | 8 | Checking | Ariel | Decision 1: how the Bayesian noise variance σ² is chosen | **Yes, rejected** | ✅ |
 
-> Rejected/corrected requirement: entry 8 (a recommendation the human rejected after checking it against the
-> PDF) and entry 6 (AI code corrected after a failing check).
+> Rejected/corrected requirement: entry 8 is a recommendation the human rejected after checking it against
+> the PDF. Entries 5 and 6 are AI proposals corrected after a failing check (entry 1 is the proposal that
+> entry 5 corrected).
+
+---
+
+### Entry 1 — Design — how `audit` sees the rows that loading removed (tasks 1.1, 1.3)
+
+- **Author:** Or
+- **Date:** 2026-11-18
+- **Task:** Implement `data.load_hourly` and `data.audit`. The pipeline calls `audit(load_hourly(path), periods)`,
+  so `audit` receives data that is already clean, yet it must report duplicates and invalid rows with reasons.
+- **Prompt sent:** after the AI offered to implement 1.1–1.3, I replied:
+  > סבבה, תוודא שאתה לא שולח מיילים
+  > ואשמח שתסביר לי מה עשית תוך כדי
+
+  *Translation:* "OK, make sure you don't send emails, and I'd like you to explain what you're doing as you go."
+- **AI response (excerpt):**
+  > The pipeline calls `audit(hourly, periods)` with the output of `load_hourly`, data that's already clean. But
+  > `audit` also has to report duplicates and dropped rows, and by then they're gone. My fix, which leaves the
+  > contract unchanged: `load_hourly` will record what it removed (timestamp and reason) in `df.attrs["dropped"]`,
+  > and `audit` will read it from there. No signature changes, so nothing else in the code breaks.
+- **Decision:** Accepted: it keeps both signatures the pipeline already uses. The AI also put the invalid-target
+  filter *before* the duplicate rule, so a valid row is never dropped in favour of an invalid duplicate.
+  **Later corrected (entry 5):** the first version stored a DataFrame in `attrs`, which broke serialisation.
+- **Code reference:** `data.py` (`clean_hourly`, `audit`), `checks/test_data.py`; commit `ff81e10`, PR #63.
+- **Verification run:** `python -m pytest checks/test_data.py` → 11 passed. On the real `hour.csv`: 17,379 rows,
+  unique sorted index, 165 missing hours (125 train, 0 validation, 40 test), 0 duplicates, 0 invalid counts.
 
 ---
 
@@ -55,6 +82,33 @@ Team rules:
 
 ---
 
+### Entry 5 — Checking — reviewing #61 with warnings turned into errors
+
+- **Author:** Or
+- **Date:** 2026-11-18
+- **Task:** Review PR #61 (screen 1, task 5.2) against the real `data.py` instead of the dummy loader.
+- **Prompt sent:**
+  > בוא נעשה את שלושת הדברים שלי שאמרת.
+
+  *Translation:* "Let's do the three things of mine you mentioned." (review #61, chapter 2 data part, this log)
+- **AI response (excerpt):** the AI merged #61 locally onto PRs #63–#65. The suite passed, but printed
+  `UserWarning: Could not serialize pd.DataFrame.attrs: Object of type DataFrame is not JSON serializable`. It
+  re-ran with `-W error::UserWarning`, and `checks/test_app_shell.py` failed on the Data overview page at
+  `st.dataframe(hourly.head(8)...)`. Its diagnosis:
+  > Found a real bug in **your** `data.py` (PR #63), not in אריאל's code. I put a DataFrame inside
+  > `attrs["dropped"]`. pandas carries `attrs` along to every DataFrame derived from it (`head`, `copy` and so on),
+  > and when Streamlit converts a table to Arrow it tries to serialise them to JSON and fails.
+- **Decision:** **Corrected** the entry 1 design rather than suppress the warning: `attrs["dropped"]` is now a
+  plain list of `["YYYY-MM-DD HH:MM", reason]` pairs, read through `data.dropped_rows(df)`. Fixed on the #63
+  branch and merged forward into #64 and #65 (no force-push). A new check makes the requirement executable.
+- **Code reference:** `data.py` (`dropped_rows`), `checks/test_data.py`
+  (`test_dropped_rows_survive_copies_and_serialize_to_json`); commit `59448f2`, PR #63.
+- **Verification run:** before: `python -m pytest checks -W error::UserWarning` on the local merge →
+  `test_app_shell.py` failed with the attrs warning. After: same command → 110 passed, 2 failed (both in
+  `test_numerical.py`, waiting for `models.py`, unrelated), 6 skipped. `checks/test_data.py` → 12 passed.
+
+---
+
 ### Entry 6 — Debugging — displayed values were not exactly the saved values
 
 - **Author:** Ariel
@@ -82,6 +136,29 @@ Team rules:
 - **Verification run:** re-ran `python -m pytest checks/test_compare_models.py` → 11 passed (previously 2 failed).
   Full suite `python -m pytest checks` → 15 passed, 8 skipped, and the 4 failures that were already expected
   (they wait for tasks 3.x and 3.6).
+
+---
+
+### Entry 7 — Debugging — the pinned requirements do not install on Python 3.14
+
+- **Author:** Or
+- **Date:** 2026-11-18
+- **Task:** Get `pytest checks` running locally (task 0.2). It stopped at collection with
+  `ModuleNotFoundError: No module named 'joblib'`.
+- **Prompt sent:** the same request as entry 1 (the environment had to work before 1.1 could be tested).
+- **AI response (excerpt):** `pip install -r requirements-dev.txt` failed while building numpy from source:
+  ```
+  ..\meson.build:1:0: ERROR: Unknown compiler(s): [['icl'], ['cl'], ['cc'], ['gcc'], ['clang'], ['clang-cl'], ['pgcc']]
+  error: metadata-generation-failed
+  ```
+  > your Python is 3.14, but the project supports 3.11–3.13. The pinned packages (numpy 2.1.3 and others) have
+  > no ready-made build for 3.14, so pip tries to compile them and fails without a C compiler.
+- **Decision:** Accepted: install Python 3.13 next to 3.14 and use a project `.venv` (already in `.gitignore`),
+  instead of unpinning versions, which `requirements.txt` forbids outside a dedicated PR.
+- **Code reference:** no code change; `requirements.txt` header ("Python 3.11–3.13"). Noted in PR #63.
+- **Verification run:** `py -3.13 -m venv .venv` and `.venv\Scripts\python.exe -m pip install -r requirements-dev.txt`
+  → installed (numpy 2.1.3, pandas 2.2.3). `.venv\Scripts\python.exe -m pytest checks` → 73 passed, 2 failed
+  (`models.py` not implemented yet), 8 skipped.
 
 ---
 
