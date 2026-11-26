@@ -1,9 +1,10 @@
 <!--
 DRAFT of report chapter 3 (task 7.3).
-Owners (reports/OUTLINE.md): Doron (3.1–3.4, taking 3.1–3.2 from Ariel's proposal), Or (3.5–3.6, proposed).
-Every number in 3.1 and 3.3–3.4 comes from artifacts/metrics.csv, artifacts/predictions.csv,
-artifacts/validation_results.csv, artifacts/lasso_path.csv, artifacts/config.json,
-artifacts/data_audit.csv, artifacts/count_distribution.csv and artifacts/models/preprocessing.json.
+Owners: Doron (3.1–3.6, completing Chapter 3 by agreement with Ariel and Or).
+Every number in 3.1–3.4 comes from artifacts/metrics.csv, artifacts/metrics_coverage.csv,
+artifacts/predictions.csv, artifacts/validation_results.csv, artifacts/lasso_path.csv,
+artifacts/config.json, artifacts/data_audit.csv, artifacts/count_distribution.csv and
+artifacts/models/preprocessing.json.
 -->
 
 # 3. Results
@@ -108,7 +109,132 @@ rush hours still trigger extreme exponential forecasts in Poisson.
 
 ## 3.2 Poisson probability score and interval coverage
 
-*[Ariel (proposed): Poisson mean negative log probability, 80%/95% coverage and mean width overall, by hour and by `workingday` for Poisson and Bayesian models, read against each model's variance assumption. Sources: `artifacts/metrics.csv`, `artifacts/metrics_coverage.csv`; **Compare models → Poisson probability score** and **Inspect model behaviour → Interval coverage**.]*
+Point error alone cannot determine whether a model's predictive distribution reflects actual outcome
+uncertainty. Among the five models, only **Poisson regression** and **Bayesian linear regression**
+supply predictive distributions and central 80%/95% prediction intervals; Seasonal baseline, Ridge, and
+Lasso provide no predictive distribution and are explicitly labelled **Unavailable** in both the
+dashboard and `artifacts/predictions.csv`.
+
+### Two distinct interval constructions
+
+The two uncertainty models are **not** interchangeable and rest on fundamentally different variance
+assumptions (Sections 2.4–2.5):
+
+- **Poisson count forecast:** treats the target count as $Y \mid x \sim \text{Poisson}(\mu(x))$ with
+  the fitted mean $\mu(x)$ held fixed. Intervals use discrete central quantiles
+  (`scipy.stats.poisson.ppf` at 0.10/0.90 for 80% and 0.025/0.975 for 95%), yielding integer endpoints.
+  Because a Poisson law forces $\text{Var}(Y \mid x) = \mu(x)$, its interval width grows only as
+  $\sqrt{\mu}$ and ignores both overdispersion and uncertainty in estimating the regression weights.
+- **Bayesian linear regression:** uses a continuous Gaussian approximation
+  $Y \mid \phi, y \sim \mathcal{N}(\mu_*, v_*)$ around the **unclipped** raw mean $\mu_* = \phi^\top m$,
+  with total predictive variance $v_* = \sigma^2 + \phi^\top S \phi$. Here $\sigma^2 = 2{,}349.1329$ is
+  the homoscedastic observation-noise variance estimated on training residuals only (Decision 1), and
+  $\phi^\top S \phi$ is the input-dependent coefficient-uncertainty variance. Intervals are
+  $\mu_* \pm 1.28155\sqrt{v_*}$ (80%) and $\mu_* \pm 1.95996\sqrt{v_*}$ (95%). Negative lower endpoints
+  are retained unchanged in `artifacts/predictions.csv`, the app, and the coverage audit — occurring on
+  **878** of 3,632 test hours at 80% and **1,097** at 95% — rather than silently truncated.
+
+### Poisson discrete probability score
+
+Across all **3,632** observed test hours (`artifacts/metrics.csv`; **Compare models → 2 · Poisson
+probability score**), the Poisson model records a mean negative log-probability
+$-\log \Pr(Y = y \mid \mu)$ of **25.7143 nats/hour** (natural logarithm, computed with unrounded $\mu$
+via `-scipy.stats.poisson.logpmf(y, mu)`). Because this is a **discrete count-probability score** and
+not a continuous Gaussian log-density score, it is reported for the Poisson model alone and is not
+directly comparable to Gaussian density scores. A mean loss of 25.71 nats/hour indicates that the
+fitted $\text{Poisson}(\mu)$ distribution routinely assigns very small probability mass to the recorded
+hourly count, matching the severe under-coverage documented next.
+
+### Observed interval coverage and width (overall and by `workingday`)
+
+Coverage is evaluated on the saved endpoints in `artifacts/predictions.csv` using inclusive bounds
+$\mathbb{1}\{L_i \le y_i \le U_i\}$ and stored in `artifacts/metrics_coverage.csv` (**Inspect model
+behaviour → Interval coverage**). No test group is empty ($n = 3{,}632$ overall; $n = 1{,}175$ for
+`workingday = 0`; $n = 2{,}457$ for `workingday = 1`; $n = 148\text{–}152$ per hour of day).
+
+| Model | Nominal level | Group | Hours ($n$) | Observed coverage (%) | Mean width (rentals) |
+| --- | :---: | --- | ---: | ---: | ---: |
+| Poisson | 80% | All test hours | 3,632 | **23.46%** | 37.47 |
+| Poisson | 80% | `workingday = 0` (weekend/holiday) | 1,175 | 17.96% | 35.63 |
+| Poisson | 80% | `workingday = 1` (working day) | 2,457 | 26.09% | 38.35 |
+| Poisson | 95% | All test hours | 3,632 | **34.77%** | 57.27 |
+| Poisson | 95% | `workingday = 0` (weekend/holiday) | 1,175 | 26.13% | 54.42 |
+| Poisson | 95% | `workingday = 1` (working day) | 2,457 | 38.91% | 58.63 |
+| Bayesian | 80% | All test hours | 3,632 | **72.30%** | 124.58 |
+| Bayesian | 80% | `workingday = 0` (weekend/holiday) | 1,175 | 70.98% | 124.59 |
+| Bayesian | 80% | `workingday = 1` (working day) | 2,457 | 72.93% | 124.57 |
+| Bayesian | 95% | All test hours | 3,632 | **83.65%** | 190.52 |
+| Bayesian | 95% | `workingday = 0` (weekend/holiday) | 1,175 | 83.06% | 190.54 |
+| Bayesian | 95% | `workingday = 1` (working day) | 2,457 | 83.92% | 190.51 |
+
+*Table 3.2 — Test-period observed interval coverage (inclusive bounds) and mean interval width overall
+and by `workingday` (`2012-08-01` – `2012-12-31`). Source: `artifacts/metrics_coverage.csv`; same
+tables in **Inspect model behaviour → Interval coverage**.*
+
+![Observed interval coverage by hour of day for Poisson and Bayesian models](figures/coverage_by_hour.png)
+
+*Figure 3.2 — Observed 80% (left) and 95% (right) test-period interval coverage by target hour of day
+($n = 148\text{–}152$ hours per bar) against the dashed nominal reference lines. Source:
+`artifacts/metrics_coverage.csv`; same data in **Inspect model behaviour → Interval coverage**.*
+
+### Interpreting Poisson intervals: severe under-coverage and narrow widths
+
+Poisson intervals are far too narrow and fail to meet nominal coverage in every subset of the test
+period: overall coverage is **23.46%** instead of 80% (mean width **37.47** rentals) and **34.77%**
+instead of 95% (mean width **57.27** rentals). Coverage is even lower on weekends and holidays
+(`workingday = 0`: 17.96% at 80%, 26.13% at 95%) than on working days (`workingday = 1`: 26.09% and
+38.91%), even though mean widths differ by only 2.7–4.2 rentals.
+
+By hour of day (Figure 3.2; note each hourly bar rests on $n = 148\text{–}152$ hours, so single-hour
+rates are less precise than the 3,632-hour aggregate), Poisson under-covers at **all 24 hours**:
+80% coverage drops to **1.32%** at 06:00 (mean width 21.87), **1.99%** at 07:00 (width 39.04),
+**7.24%** at 17:00 (width 70.92), and **8.61%** at 08:00 (width 58.66), peaking at only **60.00%**
+at 04:00 (width 6.07). At 95%, coverage is still only 1.99% at 07:00, 5.30% at 06:00, and 13.16% at
+17:00, reaching 82.00% only at 04:00 (width 9.19).
+
+Two observed mechanisms explain why Poisson intervals are inadequate here:
+
+1. **Strong overdispersion relative to $\text{Var} = \mu$:** Evaluating the saved forecasts in
+   `artifacts/predictions.csv` (reproducible via the Pearson dispersion statistic
+   $\frac{1}{n}\sum (y_i - \mu_i)^2 / \mu_i$, documented in `ai_log.md` Entry 9) gives **37.66** on
+   validation and **42.40** on test, versus approximately 1 for a well-specified Poisson law. Real
+   hourly bike counts vary far more widely than $\sqrt{\mu}$ permits, so fixed-$\mu$ Poisson intervals
+   are several times too narrow (mean 80% width 37.47 vs. Bayesian 124.58).
+2. **Large mean errors at peak hours:** Because the log-link mean $\mu$ frequently overshoots rush-hour
+   counts by hundreds of rentals (Section 3.1; for instance, on `2012-08-01 08:00` the Poisson forecast
+   is $\mu = 1{,}018.40$ with 80% interval `[978, 1059]` against actual `681`), narrow intervals centred
+   at a biased mean miss almost every rush-hour outcome. *Hypothesis:* replacing the Poisson variance
+   law with an overdispersed count model (e.g., negative binomial) and transforming lagged counts before
+   the log link would address both sources of failure (proposed for validation testing in Chapter 4).
+
+### Interpreting Bayesian intervals: moderate overall under-coverage masking strong hourly heteroscedasticity
+
+Bayesian intervals come much closer to nominal overall — **72.30%** vs. 80% (mean width **124.58**
+rentals) and **83.65%** vs. 95% (mean width **190.52** rentals) — with virtually identical results on
+weekends/holidays (70.98% / 83.06%) and working days (72.93% / 83.92%). Reading coverage together with
+width across hours (Figure 3.2), however, exposes two structural limitations of the homoscedastic
+Gaussian model:
+
+1. **Nearly constant interval width across all 24 hours:** In `artifacts/metrics_coverage.csv`, Bayesian
+   mean width varies by less than 0.2 rentals across the entire day — **124.54 to 124.67** at 80% and
+   **190.46 to 190.66** at 95%. Inspecting the variance decomposition in `artifacts/predictions.csv`
+   shows why: the fixed observation-noise variance $\sigma^2 = 2{,}349.13$ accounts for more than 97%
+   of $v_*$ on every test hour, while coefficient uncertainty $\phi^\top S \phi$ ranges from only
+   **9.10** (median **12.09**) to **63.62** (at most **2.64%** of $v_*$, as expected with 11,539
+   training observations). Because the model assumes one constant noise variance for quiet nights and
+   busy rush hours alike, its intervals are **overly wide overnight** — reaching **96.71%–100.00%**
+   coverage at 80% (and **98.68%–100.00%** at 95%) during 00:00–05:00 while extending into negative
+   counts — yet **far too narrow at peak commute hours**, falling to **13.25%** at 09:00, **17.76%** at
+   17:00, **27.15%** at 07:00, and **30.46%** at 08:00 at the 80% level (and **28.29%** at 17:00,
+   **29.80%** at 09:00 at the 95% level).
+2. **Higher post-training residual variance and peak-hour bias:** Even overall, Bayesian intervals
+   under-cover by 7.70 percentage points at 80% and 11.35 percentage points at 95%. Evaluating
+   `var(actual - raw_mean)` on `artifacts/predictions.csv` shows that raw residual variance grew from
+   the training estimate $\sigma^2 = 2{,}349.13$ to **5,297.01** on validation (**2.255×** training)
+   and **5,387.59** on test (**2.293×** training). *Hypothesis:* combined with the systematic
+   peak-hour residual bias documented in Section 3.6 (under-prediction at 07:00, 08:00, and 17:00;
+   over-prediction at 09:00), this demand-scale growth after training causes a training-estimated
+   constant $\sigma^2$ to understate late-2012 error spread during high-volume hours.
 
 ## 3.3 Lasso regularisation experiment
 
