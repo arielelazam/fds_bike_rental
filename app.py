@@ -61,6 +61,8 @@ TABLE_FILES = {
     "validation_results": "validation_results.csv",
     "data_audit": "data_audit.csv",
     "count_distribution": "count_distribution.csv",
+    "lasso_path": "lasso_path.csv",
+    "inputs": "inputs.csv",
 }
 # Page-level requirements block the whole screen. Screens built from independent sections
 # (Compare models) check per section instead, so one missing file does not hide the rest.
@@ -68,7 +70,7 @@ PAGE_REQUIREMENTS = {
     "Data overview": (),  # sections check their own files
     "Forecast one hour": ("predictions",),  # models are checked by the forecast provider
     "Compare models": (),
-    "Inspect model behaviour": ("predictions", "validation_results"),
+    "Inspect model behaviour": (),  # each of the five panels checks its own files
 }
 PAGE_TASKS = {  # PROJECT_PLAN.md task that fills each screen
     "Data overview": "5.2",
@@ -215,10 +217,6 @@ def require(art: Artifacts, names) -> bool:
         f"{ARTIFACTS_ENV_VAR}=artifacts_dummy streamlit run app.py\n```"
     )
     return False
-
-
-def under_construction(page: str) -> None:
-    st.info(f"Screen not implemented yet: task {PAGE_TASKS[page]} in PROJECT_PLAN.md.")
 
 
 # --------------------------------------------------------------------------- screens
@@ -492,7 +490,18 @@ def runtime_forecast(prep, fitted: dict, hourly: pd.DataFrame, model: str, t: pd
 def inputs_used_table(raw: pd.DataFrame, prep, model: str) -> pd.DataFrame:
     """PDF p.15 §2 / p.7: each input with its value, source time or calendar origin, missing flag and the
     training-median replacement. The baseline uses only hour and workingday; the rest is marked Unused."""
-    r = raw.iloc[0]
+    filled, _flags = prep.impute(raw)
+    return input_rows(raw.iloc[0], {name: float(filled[name].iloc[0]) for name in HISTORY_LABELS}, model)
+
+
+def _num(value: float) -> str:
+    return f"{float(value):.4f}".rstrip("0").rstrip(".")
+
+
+def input_rows(r: pd.Series, used: dict[str, float], model: str) -> pd.DataFrame:
+    """The Inputs used table for one target hour. `r` holds the raw inputs (value, __source, __missing);
+    `used` the value each history input was given before scaling: the looked-up value, or the training
+    median when it was missing. Shared by screen 2 (built at runtime) and Largest errors (inputs.csv)."""
     used_by_baseline = {"hour", "workingday"}
 
     def usage(name: str) -> str:
@@ -514,18 +523,15 @@ def inputs_used_table(raw: pd.DataFrame, prep, model: str) -> pd.DataFrame:
     table = [{"Input": label, "Name": name, "Value": value, "Source": source, "Missing": "No",
               "Training-median replacement": "", "Value given to the model (before scaling)": given(name, value),
               "Use": usage(name)} for name, label, value, source in rows]
-    filled, _flags = prep.impute(raw)
     for name, label in HISTORY_LABELS.items():
         missing = bool(r[f"{name}__missing"])
-        value = r[name]
-        used = float(filled[name].iloc[0])
         table.append({
             "Input": label, "Name": name,
-            "Value": "" if missing else f"{float(value):.4f}".rstrip("0").rstrip("."),
+            "Value": "" if missing else _num(r[name]),
             "Source": str(r[f"{name}__source"]).replace("..", " to "),
             "Missing": "Yes" if missing else "No",
-            "Training-median replacement": f"{float(prep.medians_[name]):.4f}".rstrip("0").rstrip(".") if missing else "",
-            "Value given to the model (before scaling)": given(name, f"{used:.4f}".rstrip("0").rstrip(".")),
+            "Training-median replacement": _num(used[name]) if missing else "",
+            "Value given to the model (before scaling)": given(name, _num(used[name])),
             "Use": usage(name),
         })
     return pd.DataFrame(table)
@@ -925,10 +931,410 @@ def page_compare(art: Artifacts) -> None:
     _section_actual_vs_predicted(art, default_model)
 
 
-def page_inspect(art: Artifacts) -> None:
-    if not require(art, PAGE_REQUIREMENTS["Inspect model behaviour"]):
+# ---- Inspect model behaviour (task 5.5; PDF pp.17 §3, 18 §2, 19 §2, 21 §1-2) ----------------------------
+# Same rule as Compare models: no score is computed here. Coverage, widths, validation MAEs, coefficient
+# counts and hourly residuals are read from the saved files. The app only selects, sorts and labels rows.
+
+INSPECT_TABS = ("Interval coverage", "Regularisation", "History experiment", "Largest errors", "Residuals by hour")
+LEVELS = (0.8, 0.95)
+LARGEST_ERRORS_N = 10
+UNAVAILABLE = "Unavailable: no test hours in this group"
+INPUT_SET_LABELS = {
+    "calendar_only": ("Calendar only", "Hour, weekday, month, holiday and workingday (hour, weekday and month one-hot)."),
+    "full": ("Full required input set",
+             "The same calendar inputs, plus the counts 1, 24 and 168 hours earlier, the mean of the previous 24 "
+             "counts, the previous-hour temperature, humidity and wind speed, and the seven missing-history flags."),
+}
+
+
+def _alpha_label(alpha: float) -> str:
+    return f"{alpha:g}"
+
+
+# -- Interval coverage (PDF p.17 §2-3) ------------------------------------------------------------------
+
+
+def coverage_rows(cov: pd.DataFrame, model: str, level: float, group_type: str) -> pd.DataFrame:
+    rows = cov[(cov["model"] == model) & np.isclose(cov["level"], level) & (cov["group_type"] == group_type)].copy()
+    rows["order"] = pd.to_numeric(rows["group"], errors="coerce")
+    return rows.sort_values("order", kind="stable").reset_index(drop=True)
+
+
+def coverage_table(cov: pd.DataFrame, model: str, level: float, group_type: str) -> pd.DataFrame:
+    """One row per group, from metrics_coverage.csv: n, observed and nominal coverage in %, mean width."""
+    rows = coverage_rows(cov, model, level, group_type)
+    if group_type == "hour":
+        groups = [f"{int(g):02d}:00" for g in rows["order"]]
+    else:
+        groups = [f"{int(g)} ({'working day' if int(g) == 1 else 'weekend/holiday'})" for g in rows["order"]]
+    n = rows["n"].to_numpy(dtype=int)
+    return pd.DataFrame({
+        "Hour of day" if group_type == "hour" else "workingday": groups,
+        "Hours (n)": n,
+        "Observed coverage (%)": rows["coverage"].to_numpy(dtype=float) * 100,
+        "Nominal (%)": rows["nominal"].to_numpy(dtype=float) * 100,
+        "Mean width (rentals)": rows["mean_width"].to_numpy(dtype=float),
+        "Status": [UNAVAILABLE if k == 0 else "" for k in n],
+    })
+
+
+PCT1 = st.column_config.NumberColumn(format="%.1f")
+
+
+def _panel_coverage(art: Artifacts) -> None:
+    st.caption(f"{period_label(art.config, 'test')} · saved interval endpoints from `predictions.csv`, scored in "
+               "`metrics_coverage.csv`")
+    if not require(art, ("metrics_coverage",)):
         return
-    under_construction("Inspect model behaviour")
+    cov = art.tables["metrics_coverage"]
+    c1, c2 = st.columns(2)
+    model = c1.selectbox("Model", INTERVAL_MODELS, format_func=MODEL_LABELS.get, key="cov_model")
+    level = c2.selectbox("Nominal level", LEVELS, format_func=lambda x: f"{x:.0%}", key="cov_level")
+    overall = coverage_rows(cov, model, level, "all")
+    if overall.empty:
+        st.warning(f"`metrics_coverage.csv` has no rows for {MODEL_LABELS[model]} at {level:.0%}.")
+        return
+    o = overall.iloc[0]
+    m1, m2, m3, m4 = st.columns(4)
+    m1.metric("Observed coverage", "Unavailable" if int(o["n"]) == 0 else f"{o['coverage'] * 100:.1f}%")
+    m2.metric("Nominal level", f"{o['nominal'] * 100:.0f}%")
+    m3.metric("Mean interval width", "Unavailable" if int(o["n"]) == 0 else f"{o['mean_width']:.2f} rentals")
+    m4.metric("Test hours", f"{int(o['n']):,}")
+    kind = ("Poisson(μ) quantiles, μ treated as fixed" if model == "poisson"
+            else "Gaussian μ* ± z·√v*, negative lower endpoints kept as saved")
+    st.caption(f"An interval covers an outcome when lower ≤ actual ≤ upper, both bounds included. Intervals: {kind}. "
+               "Read coverage together with width: a wide interval covers more outcomes but says less.")
+
+    by_hour = coverage_table(cov, model, level, "hour")
+    fig = go.Figure(go.Bar(x=by_hour["Hour of day"], y=by_hour["Observed coverage (%)"], name="Observed coverage",
+                           customdata=by_hour["Hours (n)"], hovertemplate="%{x}: %{y:.1f}% of n = %{customdata}<extra></extra>"))
+    fig.add_hline(y=level * 100, line_dash="dash", annotation_text=f"nominal {level:.0%}", annotation_position="top left")
+    fig.update_layout(title=f"Observed {level:.0%} coverage by hour of day · {MODEL_LABELS[model]} · test period",
+                      xaxis_title="Hour of day of the target", yaxis_title="Observed coverage (%)",
+                      yaxis_range=[0, 100], height=380)
+    st.plotly_chart(fig, use_container_width=True, key="cov_chart")
+
+    left, right = st.columns([3, 2])
+    config = {"Observed coverage (%)": PCT1, "Nominal (%)": PCT1, "Mean width (rentals)": NUM2, "Hours (n)": NUM0}
+    with left:
+        st.markdown("**By hour of day**")
+        st.dataframe(by_hour, hide_index=True, key="cov_by_hour", column_config=config)
+    with right:
+        st.markdown("**By workingday**")
+        st.dataframe(coverage_table(cov, model, level, "workingday"), hide_index=True, key="cov_by_workingday",
+                     column_config=config)
+        sizes = by_hour["Hours (n)"]
+        st.caption(f"Each group is scored on its own n. Hour groups hold {sizes.min()}–{sizes.max()} test hours, "
+                   "so one hour's coverage is less precise than the overall figure.")
+
+
+# -- Regularisation (PDF p.18 §2) ------------------------------------------------------------------------
+
+
+def lasso_penalty_table(validation: pd.DataFrame) -> pd.DataFrame:
+    rows = validation[validation["experiment"] == "lasso_path"].copy()
+    rows["alpha"] = rows["params"].map(lambda p: float(json.loads(p)["alpha"]))
+    rows = rows.sort_values("alpha").reset_index(drop=True)
+    return pd.DataFrame({
+        "Penalty α": rows["alpha"].to_numpy(dtype=float),
+        "Validation MAE": rows["val_mae"].to_numpy(dtype=float),
+        "Validation hours": rows["n_hours"].to_numpy(dtype=int),
+        "Non-zero coefficients": rows["n_nonzero_coef"].to_numpy(dtype=int),
+        "Selected": rows["selected"].astype(bool).map({True: "✓ selected", False: ""}).to_numpy(),
+    })
+
+
+def _is_true(value) -> bool:
+    return value is True or str(value) == "True"
+
+
+def lasso_coefficients(path: pd.DataFrame, alpha: float) -> tuple[float | None, pd.DataFrame]:
+    """(intercept, table of feature / coefficient / zero) for one tested penalty, in the saved column order."""
+    rows = path[np.isclose(path["alpha"], alpha)]
+    icpt = rows.loc[rows["term"] == "intercept", "coefficient"]
+    coef = rows[rows["term"] == "coefficient"]
+    return (None if icpt.empty else float(icpt.iloc[0])), pd.DataFrame({
+        "Feature": coef["feature"].to_numpy(),
+        "Coefficient": coef["coefficient"].to_numpy(dtype=float),
+        "Zero": coef["nonzero"].map(lambda v: "" if _is_true(v) else "zero").to_numpy(),
+    })
+
+
+def lasso_comparison(path: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Coefficients of every feature (rows) at every tested penalty (columns), plus the matching zero mask."""
+    coef = path[path["term"] == "coefficient"]
+    order = list(dict.fromkeys(coef["feature"]))
+    alphas = sorted(coef["alpha"].unique())
+    values = coef.pivot(index="feature", columns="alpha", values="coefficient").reindex(index=order, columns=alphas)
+    zero = (coef.assign(z=~coef["nonzero"].map(_is_true))
+            .pivot(index="feature", columns="alpha", values="z").reindex(index=order, columns=alphas))
+    names = [f"α={_alpha_label(a)}" for a in alphas]
+    values.columns, zero.columns = names, names
+    values.index.name = zero.index.name = "Feature"
+    return values, zero.astype(bool)
+
+
+def comparison_display(values: pd.DataFrame, zero: pd.DataFrame) -> pd.DataFrame:
+    """Text view of `lasso_comparison`: a coefficient with 4 decimals, or `0` where it is zero at that penalty,
+    plus the list of penalties at which each feature is zero. (Text, not a pandas Styler: Styler imports
+    matplotlib, which emits a deprecation warning with the pinned versions.)"""
+    cells = values.map(lambda v: f"{v:+.4f}").where(~zero, "0")
+    zero_at = zero.apply(lambda r: ", ".join(c.removeprefix("α=") for c, z in r.items() if z) or "never", axis=1)
+    return pd.concat([pd.DataFrame({"Feature": values.index, "Zero at penalties α": zero_at.to_numpy()},
+                                   index=values.index), cells], axis=1).reset_index(drop=True)
+
+
+def _penalty_figure(table: pd.DataFrame, y: str, y_title: str, title: str) -> go.Figure:
+    sel = table[table["Selected"] != ""]
+    fig = go.Figure(go.Scatter(x=table["Penalty α"], y=table[y], mode="lines+markers", name="tested penalties",
+                               hovertemplate="α=%{x:g}: %{y}<extra></extra>"))
+    if not sel.empty:
+        fig.add_trace(go.Scatter(x=sel["Penalty α"], y=sel[y], mode="markers", name="selected on validation",
+                                 marker=dict(size=14, symbol="star")))
+    fig.update_layout(title=title, xaxis_title="Lasso penalty α (log scale; markers = tested values)",
+                      yaxis_title=y_title, height=360, legend=dict(orientation="h", y=-0.3))
+    fig.update_xaxes(type="log", tickvals=table["Penalty α"], ticktext=[_alpha_label(a) for a in table["Penalty α"]])
+    return fig
+
+
+def _panel_regularisation(art: Artifacts) -> None:
+    st.caption(f"{period_label(art.config, 'train')} (fit) · {period_label(art.config, 'validation')} (MAE) · "
+               "saved fits, nothing is refitted here")
+    if not require(art, ("validation_results", "lasso_path")):
+        return
+    table = lasso_penalty_table(art.tables["validation_results"])
+    if table.empty:
+        st.warning("`validation_results.csv` has no `lasso_path` rows.")
+        return
+    tol = art.config.get("lasso_experiment", {}).get("zero_tolerance", art.config.get("lasso_zero_tolerance"))
+    left, right = st.columns(2)
+    left.plotly_chart(_penalty_figure(table, "Validation MAE", "Validation MAE (rentals/hour)",
+                                      "Validation MAE by penalty"), use_container_width=True, key="lasso_mae")
+    right.plotly_chart(_penalty_figure(table, "Non-zero coefficients", "Non-zero predictor coefficients",
+                                       "Retained coefficients by penalty"), use_container_width=True, key="lasso_nnz")
+    st.dataframe(table, hide_index=True, key="lasso_penalties",
+                 column_config={"Validation MAE": st.column_config.NumberColumn(format="%.4f"),
+                                "Validation hours": NUM0, "Non-zero coefficients": NUM0})
+    tol_text = "the saved tolerance" if tol is None else f"{float(tol):g}"
+    st.caption(f"A coefficient counts as zero when |w| ≤ {tol_text}, the tolerance in `config.json`. The intercept is "
+               "not counted. Validation MAE need not change monotonically with the penalty.")
+
+    st.markdown("**Fitted coefficients at one penalty**")
+    alphas = list(table["Penalty α"])
+    selected = table.loc[table["Selected"] != "", "Penalty α"]
+    start = alphas.index(selected.iloc[0]) if not selected.empty else 0
+    alpha = st.selectbox("Penalty", alphas, index=start, format_func=lambda a: f"α = {_alpha_label(a)}"
+                         + (" (selected)" if not selected.empty and a == selected.iloc[0] else ""), key="lasso_alpha")
+    intercept, coefs = lasso_coefficients(art.tables["lasso_path"], alpha)
+    a, b = st.columns([1, 3])
+    a.metric("Intercept (shown separately)", "Unavailable" if intercept is None else f"{intercept:.4f}")
+    a.metric("Non-zero coefficients", f"{int((coefs['Zero'] == '').sum())} of {len(coefs)}")
+    b.dataframe(coefs, hide_index=True, key="lasso_coefficients", height=320,
+                column_config={"Coefficient": st.column_config.NumberColumn(format="%.4f")})
+
+    st.markdown("**Which coefficients become zero: all tested penalties**")
+    values, zero = lasso_comparison(art.tables["lasso_path"])
+    changing = zero.any(axis=1) & ~zero.all(axis=1)
+    only = st.toggle(f"Only features that are zero at some penalties but not at all ({int(changing.sum())} of "
+                     f"{len(values)})", value=True, key="lasso_only_changing")
+    shown = comparison_display(values, zero)
+    st.dataframe(shown[changing.to_numpy()] if only else shown, hide_index=True, key="lasso_comparison", height=420)
+    st.caption("A cell shows `0` when the coefficient is zero at that penalty (within the tolerance above). "
+               "Coefficients are on the scale of the transformed inputs "
+               "(history inputs standardised; one-hot and 0/1 columns not). The inputs are exactly collinear: each "
+               "one-hot block sums to one like the intercept, workingday + holiday equals the sum of weekday=1…5, and "
+               "the four previous-hour missing flags are identical. So which of those columns keeps a weight is a "
+               "property of this penalised fit, and a zero does not show that the quantity is unrelated to rentals.")
+
+
+# -- History experiment (PDF p.19 §2) ----------------------------------------------------------------------
+
+
+def history_table(validation: pd.DataFrame) -> pd.DataFrame:
+    """The two selected rows (one per input set) of the Ridge input-set experiment."""
+    rows = validation[(validation["experiment"] == "history") & validation["selected"].astype(bool)]
+    rows = rows.set_index("input_set").reindex(list(INPUT_SET_LABELS))
+    return pd.DataFrame({
+        "Input set": [INPUT_SET_LABELS[k][0] for k in INPUT_SET_LABELS],
+        "Selected Ridge penalty": [format_params(p) for p in rows["params"]],
+        "Validation hours": rows["n_hours"].to_numpy(dtype=float),
+        "Validation MAE": rows["val_mae"].to_numpy(dtype=float),
+        "Inputs": [INPUT_SET_LABELS[k][1] for k in INPUT_SET_LABELS],
+    })
+
+
+def _panel_history(art: Artifacts) -> None:
+    st.caption(f"{period_label(art.config, 'train')} (fit) · {period_label(art.config, 'validation')} (MAE) · "
+               "Ridge regression, each input set tuned on its own penalty grid")
+    if not require(art, ("validation_results",)):
+        return
+    v = art.tables["validation_results"]
+    if not (v["experiment"] == "history").any():
+        st.warning("`validation_results.csv` has no `history` rows.")
+        return
+    st.dataframe(history_table(v), hide_index=True, key="history_table",
+                 column_config={"Validation MAE": st.column_config.NumberColumn(format="%.4f"),
+                                "Validation hours": NUM0})
+    summary = art.config.get("history_experiment", {})
+    diff = summary.get("mae_calendar_only_minus_full")
+    st.metric("Calendar-only MAE − full-input MAE", "Unavailable" if diff is None else f"{diff:+.4f} rentals/hour")
+    st.caption("A positive difference means the full-input model had the lower validation error. The full set adds "
+               "rental history and previous-hour weather together, so this comparison does not show which of the two "
+               "made the difference, and it is not a causal effect. Test outcomes were not used here.")
+    with st.expander("All tested penalties for both input sets"):
+        grid = v[v["experiment"] == "history"].copy()
+        grid["alpha"] = grid["params"].map(lambda p: float(json.loads(p)["alpha"]))
+        grid["set_order"] = grid["input_set"].map(list(INPUT_SET_LABELS).index)
+        grid = grid.sort_values(["set_order", "alpha"])
+        st.dataframe(pd.DataFrame({
+            "Input set": grid["input_set"].map(lambda k: INPUT_SET_LABELS[k][0]).to_numpy(),
+            "Ridge penalty": grid["alpha"].to_numpy(dtype=float),
+            "Validation MAE": grid["val_mae"].to_numpy(dtype=float),
+            "Validation hours": grid["n_hours"].to_numpy(dtype=int),
+            "Selected": grid["selected"].astype(bool).map({True: "✓", False: ""}).to_numpy(),
+        }), hide_index=True, key="history_grid",
+            column_config={"Validation MAE": st.column_config.NumberColumn(format="%.4f"), "Validation hours": NUM0})
+
+
+# -- Largest errors (PDF p.21 §1) -------------------------------------------------------------------------
+
+
+def largest_errors(pred: pd.DataFrame, model: str, n: int = LARGEST_ERRORS_N) -> pd.DataFrame:
+    """The n largest absolute test errors of `model`, from predictions.csv. Deterministic order: larger
+    absolute error first; equal absolute errors in timestamp order (earlier first)."""
+    rows = pred[(pred["period"] == "test") & (pred["model"] == model)]
+    rows = rows.sort_values(["abs_error", "timestamp"], ascending=[False, True], kind="mergesort").head(n)
+    return pd.DataFrame({
+        "Rank": np.arange(1, len(rows) + 1),
+        "Timestamp": rows["timestamp"].dt.strftime("%Y-%m-%d %H:%M").to_numpy(),
+        "Model": [MODEL_LABELS[model]] * len(rows),
+        "Actual count": rows["actual"].to_numpy(dtype=float),
+        "Point forecast": rows["point"].to_numpy(dtype=float),
+        "Signed residual (actual − forecast)": rows["signed_error"].to_numpy(dtype=float),
+        "Absolute error": rows["abs_error"].to_numpy(dtype=float),
+    })
+
+
+def picked_rank(selection_rows, n: int) -> int:
+    """Index of the row to detail: the clicked row, or the first (largest error) when none is selected."""
+    rows = list(selection_rows or [])
+    return rows[0] if rows and 0 <= rows[0] < n else 0
+
+
+def saved_input_rows(inputs: pd.DataFrame, t: pd.Timestamp, model: str) -> pd.DataFrame | None:
+    """The Inputs used table for hour t, read from inputs.csv (the values each saved forecast was built from)."""
+    hit = inputs[inputs["timestamp"] == t]
+    if hit.empty:
+        return None
+    r = hit.iloc[0]
+    return input_rows(r, {name: float(r[f"{name}__used"]) for name in HISTORY_LABELS}, model)
+
+
+def _panel_largest_errors(art: Artifacts, default_model: str | None) -> None:
+    st.caption(f"{period_label(art.config, 'test')} · the default model chosen on validation, not the model that "
+               "scores best on test")
+    if default_model is None:
+        st.info("No default model yet: the frozen `config.json` written by the pipeline has no `default_model`.")
+        return
+    if not require(art, ("predictions",)):
+        return
+    pred = art.tables["predictions"]
+    top = largest_errors(pred, default_model)
+    if top.empty:
+        st.warning(f"`predictions.csv` has no test rows for {MODEL_LABELS[default_model]}.")
+        return
+    event = st.dataframe(top, hide_index=True, key="largest_errors", on_select="rerun", selection_mode="single-row",
+                         column_config={c: NUM2 for c in top.columns[4:]} | {"Rank": NUM0, "Actual count": NUM0})
+    st.caption("Click a row to open that hour's forecast details below (the largest error is shown until you do). "
+               "Order: absolute error, largest first; equal absolute errors by timestamp, earlier first.")
+
+    i = picked_rank(event.selection.rows if event is not None else None, len(top))
+    row = top.iloc[i]
+    t = pd.Timestamp(row["Timestamp"])
+    saved = pred[(pred["period"] == "test") & (pred["model"] == default_model) & (pred["timestamp"] == t)].iloc[0]
+    st.markdown(f"#### Selected hour: {t:%Y-%m-%d %H:%M}–{t:%H}:59 ({t:%A}) · rank {i + 1} of {len(top)} · "
+                f"{MODEL_LABELS[default_model]}")
+    m1, m2, m3, m4 = st.columns(4)
+    m1.metric("Actual count", f"{int(saved['actual']):,}")
+    m2.metric("Point forecast", f"{saved['point']:.2f}")
+    m3.metric("Signed residual", f"{saved['signed_error']:+.2f}")
+    m4.metric("Raw model mean", f"{saved['raw_mean']:.4f}")
+    if default_model in INTERVAL_MODELS:
+        st.dataframe(pd.DataFrame({"Nominal level": ["80%", "95%"], "Lower": [saved["lower80"], saved["lower95"]],
+                                   "Upper": [saved["upper80"], saved["upper95"]]}),
+                     hide_index=True, key="le_intervals", column_config={"Lower": NUM2, "Upper": NUM2})
+    else:
+        st.caption("Prediction intervals: **Unavailable**. This model has no predictive distribution.")
+
+    st.markdown("**Inputs used** (calendar of the target hour, history values with their source times, missing "
+                "flags and training-median replacements)")
+    if not require(art, ("inputs",)):
+        return
+    detail = saved_input_rows(art.tables["inputs"], t, default_model)
+    if detail is None:
+        st.warning(f"`inputs.csv` has no row for {t:%Y-%m-%d %H:%M}.")
+        return
+    st.dataframe(detail, hide_index=True, key="le_inputs")
+    n_missing = int((detail["Missing"] == "Yes").sum())
+    st.caption("Read from `inputs.csv`, the inputs the saved forecast was built from. History comes only from hours "
+               f"that ended before {t:%H:%M}. " + (f"{n_missing} history input(s) missing: the model received the "
+                                                   "training median and a missing flag set to 1."
+                                                   if n_missing else "No history input is missing for this hour."))
+
+
+# -- Residuals by hour (PDF p.21 §2) ---------------------------------------------------------------------
+
+
+def residuals_table(res: pd.DataFrame, model: str) -> pd.DataFrame:
+    rows = res[res["model"] == model].set_index("hour").reindex(range(24))
+    n = rows["n"].fillna(0).to_numpy(dtype=int)
+    return pd.DataFrame({
+        "Hour of day": [f"{h:02d}:00" for h in range(24)],
+        "Mean signed residual": rows["mean_residual"].to_numpy(dtype=float),
+        "Hours (n)": n,
+        "Status": [UNAVAILABLE if k == 0 else "" for k in n],
+    })
+
+
+def _panel_residuals(art: Artifacts, default_model: str | None) -> None:
+    st.caption(f"{period_label(art.config, 'test')} · default model chosen on validation")
+    if default_model is None:
+        st.info("No default model yet: the frozen `config.json` written by the pipeline has no `default_model`.")
+        return
+    if not require(art, ("metrics_residuals_by_hour",)):
+        return
+    res = art.tables["metrics_residuals_by_hour"]
+    if not (res["model"] == default_model).any():
+        st.warning(f"`metrics_residuals_by_hour.csv` has no rows for the default model ({MODEL_LABELS[default_model]}).")
+        return
+    table = residuals_table(res, default_model)
+    fig = go.Figure(go.Bar(x=table["Hour of day"], y=table["Mean signed residual"], customdata=table["Hours (n)"],
+                           hovertemplate="%{x}: %{y:+.2f} rentals (n = %{customdata})<extra></extra>"))
+    fig.add_hline(y=0, line_color="gray")
+    fig.update_layout(title=f"Mean signed residual (actual − forecast) by hour · {MODEL_LABELS[default_model]} · "
+                            "test period",
+                      xaxis_title="Hour of day of the target", yaxis_title="Mean residual (rentals/hour)", height=400)
+    st.plotly_chart(fig, use_container_width=True, key="residuals_chart")
+    st.dataframe(table, hide_index=True, key="residuals_table",
+                 column_config={"Mean signed residual": NUM2, "Hours (n)": NUM0})
+    st.caption("Above zero: the model under-predicted on average at that hour; below zero: it over-predicted. This is "
+               "a signed mean, not MAE, so large errors of opposite sign can cancel.")
+
+
+def page_inspect(art: Artifacts) -> None:
+    st.caption(f"{period_label(art.config, 'validation')} · {period_label(art.config, 'test')}")
+    default_model = art.config.get("default_model") if art.config_is_frozen else None
+    tabs = st.tabs(list(INSPECT_TABS))
+    with tabs[0]:
+        _panel_coverage(art)
+    with tabs[1]:
+        _panel_regularisation(art)
+    with tabs[2]:
+        _panel_history(art)
+    with tabs[3]:
+        _panel_largest_errors(art, default_model)
+    with tabs[4]:
+        _panel_residuals(art, default_model)
 
 
 RENDERERS = {
