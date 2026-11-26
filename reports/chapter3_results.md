@@ -1,8 +1,9 @@
 <!--
 DRAFT of report chapter 3 (task 7.3).
 Owners (reports/OUTLINE.md): Ariel (3.1–3.2, proposed), Doron (3.3–3.4), Or (3.5–3.6, proposed).
-Every number in 3.3 comes from artifacts/validation_results.csv, artifacts/lasso_path.csv,
-artifacts/config.json, artifacts/data_audit.csv and artifacts/models/preprocessing.json.
+Every number in 3.3–3.4 comes from artifacts/validation_results.csv, artifacts/lasso_path.csv,
+artifacts/config.json, artifacts/data_audit.csv, artifacts/count_distribution.csv and
+artifacts/models/preprocessing.json.
 -->
 
 # 3. Results
@@ -159,7 +160,100 @@ and feature correlation:
 
 ## 3.4 History experiment: calendar-only vs. full-input Ridge
 
-*[Doron: in progress.]*
+To test whether completed-hour history and previous-hour weather improve validation accuracy over
+calendar information alone without changing the regression method, Ridge regression was fitted twice on
+the same 11,539 training hours (`2011-01-01 00:00` – `2012-04-30 23:00`) and evaluated on the same
+2,208 validation hours (`2012-05-01 00:00` – `2012-07-31 23:00`) using the same zero-clipping rule
+$\max(0, b + x^\top w)$:
+
+- **Calendar only (45 encoded predictors):** one-hot `hour` (24), `weekday` (7), and `month` (12), plus
+  binary `holiday` and `workingday`, through a separate training-only `Preprocessor` with
+  `use_history=False`.
+- **Full required input set (59 encoded predictors):** the same 45 calendar columns plus the seven
+  standardised historical inputs (counts at $t - 1\text{h}$, $t - 24\text{h}$, $t - 168\text{h}$,
+  previous-24-hour mean, and previous-hour `temp`, `hum`, `windspeed`) and their seven binary missing
+  flags.
+
+Each input set was tuned **separately** over the same five-point Ridge penalty grid
+$\alpha \in \{0.01, 0.1, 1.0, 10.0, 100.0\}$ so that the comparison does not penalise the calendar-only
+variant with a regularisation strength chosen for the full model. No test-period outcomes were used
+(verified in `checks/test_pipeline.py`). The calendar-only Ridge is an additional diagnostic fit and is
+excluded from the five-model comparison and default-model selection (`checks/test_model_selection.py`).
+All candidate and selected rows are stored in `artifacts/validation_results.csv` (`experiment = history`)
+and summarised in `artifacts/config.json` (`history_experiment`), and are shown in the dashboard under
+**Inspect model behaviour → History experiment**.
+
+### Validation results
+
+| Input set | Encoded predictors | Selected Ridge $\alpha$ | Validation hours | Validation MAE (rentals/hour) |
+| --- | ---: | ---: | ---: | ---: |
+| Calendar only | 45 | `0.01` | 2,208 | 115.1690 |
+| Full required input set | 59 | `0.01` | 2,208 | 50.2284 |
+| **Difference (calendar-only − full)** | — | — | 2,208 | **+64.9406** (−56.39%) |
+
+*Table 3.4a — Selected validation MAE of calendar-only vs. full-input Ridge on the 2,208 validation
+hours. Sources: `artifacts/validation_results.csv` (`history` rows) and `artifacts/config.json`
+(`history_experiment`); same table in **Inspect model behaviour → History experiment**.*
+
+| Ridge $\alpha$ | Calendar-only validation MAE | Full-input validation MAE |
+| ---: | ---: | ---: |
+| `0.01` | **115.1690** (selected) | **50.2284** (selected) |
+| `0.1` | 115.1796 | 50.2291 |
+| `1.0` | 115.2853 | 50.2363 |
+| `10.0` | 116.3259 | 50.3087 |
+| `100.0` | 125.5079 | 51.0513 |
+
+*Table 3.4b — Full five-penalty validation grid for both Ridge variants (2,208 validation hours).
+Source: `artifacts/validation_results.csv` (`experiment = history`).*
+
+Adding the historical inputs reduces validation MAE substantially: from **115.1690** to **50.2284**
+rentals/hour — an improvement of **+64.9406** rentals/hour, or **56.39%** of the calendar-only error.
+Both variants independently select $\alpha = 0.01$, and the gap is insensitive to the penalty: even the
+weakest full-input candidate (`51.0513` at $\alpha = 100.0$) outperforms the best calendar-only
+candidate (`115.1690` at $\alpha = 0.01$) by more than 64 rentals/hour.
+
+### Comparison with the seasonal baseline and full model
+
+Relating this diagnostic fit to the principal validation results (`artifacts/validation_results.csv`,
+`experiment = model_selection`, 2,208 validation hours):
+
+- **Seasonal baseline** (training mean by `(hour, workingday)`): validation MAE **123.8847**.
+- **Calendar-only Ridge** (45 calendar predictors): validation MAE **115.1690**, improving on the
+  seasonal baseline by **8.7157** rentals/hour.
+- **Full-input Ridge** (59 predictors, the validation-selected default model): validation MAE
+  **50.2284**, improving on the seasonal baseline by **73.6563** rentals/hour.
+
+In other words, moving from the `(hour, workingday)` lookup table to an additive calendar-only Ridge
+model (which adds `month`, `weekday`, and `holiday`, though without explicit `hour × workingday`
+interactions) captures only 8.7157 rentals/hour of the total 73.6563 rentals/hour reduction relative to
+the baseline; the remaining **64.9406** rentals/hour reduction appears only when the completed-hour
+historical inputs are included.
+
+*Hypothesis:* A likely reason calendar-only Ridge still suffers over 115 rentals/hour of validation MAE
+is the upward shift in demand between the 2011–early-2012 training period and the May–July 2012
+validation period (documented in Section 3.5 via `artifacts/count_distribution.csv`, TV = 0.2846).
+Because `yr` is not an input and the fitted coefficients stay fixed after training, calendar indicators
+alone cannot track a higher overall level of rentals in 2012 or day-to-day weather-driven swings; by
+contrast, lagged counts (`previous_hour_count`, `previous_day_count`, `previous_week_count`) evolve
+with recent demand during replay without retraining.
+
+### What this experiment does not establish
+
+Three boundaries apply to interpreting this result:
+
+1. **Rental history and previous-hour weather are added together.** The full input set adds both the
+   four lagged-count features and the three previous-hour weather features (plus their seven missing
+   flags) in one step. This experiment therefore does **not** separately identify how much of the
+   +64.9406 rentals/hour gain comes from lagged counts versus previous-hour weather (separating the two
+   would require an ablation fitting calendar + weather and calendar + lagged counts independently;
+   while Section 3.3 shows that under strong L1 penalties the three lagged counts are the last
+   predictors retained, that is not a separate ablation of weather versus rental history).
+2. **Validation diagnostic only.** These figures are measured on the validation period
+   (`2012-05-01` – `2012-07-31`) and remain distinct from final-test evaluation
+   (`2012-08-01` – `2012-12-31`), where only the five full-protocol models are scored.
+3. **Predictive association, not causality.** The lower validation MAE shows that historical counts and
+   earlier weather carry strong predictive information for the next hour's rentals in this dataset; it
+   does not establish a causal effect of earlier rentals or weather on subsequent demand.
 
 ## 3.5 Training vs. validation count distribution (total variation distance)
 
