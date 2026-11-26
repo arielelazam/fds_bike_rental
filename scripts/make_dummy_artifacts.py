@@ -18,19 +18,26 @@ from __future__ import annotations
 
 import argparse
 import json
+import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 import pandas as pd
 from scipy.stats import norm, poisson
 
 ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+import data  # noqa: E402  (repo-root modules; the script lives in scripts/)
+import features  # noqa: E402
+import metrics  # noqa: E402
+import train_evaluate  # noqa: E402
 MODEL_IDS = ("baseline", "ridge", "lasso", "poisson", "bayesian")
 PREDICTION_COLUMNS = (
     "timestamp", "period", "model", "raw_mean", "point", "actual", "signed_error", "abs_error",
     "lower80", "upper80", "lower95", "upper95", "var_noise", "var_coef", "var_total",
 )
-VALIDATION_COLUMNS = ("experiment", "model", "params", "val_mae", "n_hours", "selected", "n_nonzero_coef", "input_set")
+VALIDATION_COLUMNS = train_evaluate.VALIDATION_COLUMNS
 DUMMY_SIGMA2_BASE = 9000.0
 
 
@@ -153,17 +160,56 @@ def make_residuals_by_hour(pred: pd.DataFrame, default_model: str) -> pd.DataFra
     })
 
 
+def make_data_audit(config: dict, hours: pd.DataFrame) -> pd.DataFrame:
+    """The real data.audit, so the dummy file has exactly the real schema. On the real hour.csv it is the
+    real audit (the cleaning rules see the raw file); on synthetic hours nothing was dropped."""
+    csv = ROOT / config["data_path"]
+    hourly = data.load_hourly(csv) if csv.is_file() else hours.set_index("timestamp")
+    return data.audit(hourly, config["periods"])
+
+
+def make_count_distribution(hours: pd.DataFrame, config: dict) -> pd.DataFrame:
+    """Same function the pipeline uses, so the dummy file has exactly the real schema."""
+    p = config["periods"]
+    cnt = hours.set_index("timestamp")["cnt"]
+    train = cnt[pd.Timestamp(p["train"]["start"]):pd.Timestamp(p["train"]["end"])].to_numpy()
+    val = cnt[pd.Timestamp(p["validation"]["start"]):pd.Timestamp(p["validation"]["end"])].to_numpy()
+    tk = SimpleNamespace(histogram_bins=metrics.histogram_bins, bin_proportions=metrics.bin_proportions,
+                         total_variation=metrics.total_variation)
+    return train_evaluate.count_distribution_table(train, val, config, tk)
+
+
 def candidate_grid(config: dict) -> dict[str, list[dict]]:
-    grids = config["hyperparameter_grids"]
-    sigma2 = grids["bayesian"].get("sigma2")
-    multipliers = sigma2.get("multipliers", [1.0]) if isinstance(sigma2, dict) else [1.0]
-    return {
-        "baseline": [{}],
-        "ridge": [{"alpha": a} for a in grids["ridge"]["alpha"]],
-        "lasso": [{"alpha": a} for a in grids["lasso"]["alpha"]],
-        "poisson": [{"alpha": a} for a in grids["poisson"]["alpha"]],
-        "bayesian": [{"alpha": a, "sigma2": DUMMY_SIGMA2_BASE * m} for a in grids["bayesian"]["alpha"] for m in multipliers],
-    }
+    """The pipeline's own grid, with the dummy sigma2 estimate, so the two cannot drift apart."""
+    return train_evaluate.candidate_grid(config, DUMMY_SIGMA2_BASE)
+
+
+def dummy_feature_names(config: dict) -> list[str]:
+    """The real Preprocessor's column names when data.py/features.py work, else generic placeholders."""
+    try:
+        hourly = data.load_hourly(ROOT / config["data_path"])
+        raw = features.build_raw_features(hourly, hourly.index)
+        train = np.asarray(data.assign_period(hourly.index, config["periods"])) == "train"
+        return features.Preprocessor().fit(raw.loc[train]).transform(raw.iloc[:1])[1]
+    except (NotImplementedError, FileNotFoundError):
+        return [f"x{i:02d}" for i in range(59)]
+
+
+def make_lasso_path(validation: pd.DataFrame, config: dict, rng: np.random.Generator) -> pd.DataFrame:
+    """lasso_path.csv in the real schema, with each penalty's non-zero count matching validation_results."""
+    names = dummy_feature_names(config)
+    tol = float(config["lasso_zero_tolerance"])
+    frames = []
+    for _, row in validation[validation["experiment"] == "lasso_path"].iterrows():
+        alpha = json.loads(row["params"])["alpha"]
+        coef = np.zeros(len(names))
+        keep = rng.choice(len(names), size=int(row["n_nonzero_coef"]), replace=False)
+        coef[keep] = rng.normal(0, 40, size=len(keep)) + np.sign(rng.normal(size=len(keep))) * 2 * tol
+        frames.append(pd.DataFrame({"alpha": alpha, "term": "intercept", "feature": ["(intercept)"],
+                                    "coefficient": [float(rng.uniform(150, 250))], "nonzero": [pd.NA]}))
+        frames.append(pd.DataFrame({"alpha": alpha, "term": "coefficient", "feature": names,
+                                    "coefficient": coef, "nonzero": np.abs(coef) > tol}))
+    return pd.concat(frames, ignore_index=True)[list(train_evaluate.LASSO_PATH_COLUMNS)]
 
 
 def make_validation_results(pred: pd.DataFrame, config: dict, rng: np.random.Generator) -> tuple[pd.DataFrame, dict]:
@@ -182,20 +228,37 @@ def make_validation_results(pred: pd.DataFrame, config: dict, rng: np.random.Gen
                          "val_mae": mae, "n_hours": n_val, "selected": i == pick})
     lasso_alphas = sorted(c["alpha"] for c in candidate_grid(config)["lasso"])
     sel_lasso = {r["params"]: r["val_mae"] for r in rows if r["model"] == "lasso"}
-    for k, a in enumerate(lasso_alphas):
+    n_features = len(dummy_feature_names(config))
+    for k, a in enumerate(lasso_alphas):                         # fewer non-zero coefficients as alpha grows
         params = json.dumps({"alpha": a})
         rows.append({"experiment": "lasso_path", "model": "lasso", "params": params, "val_mae": sel_lasso[params],
                      "n_hours": n_val, "selected": selected["lasso"] == {"alpha": a},
-                     "n_nonzero_coef": max(2, 60 - 11 * k)})
-    for input_set, offset in (("calendar_only", 40.0), ("full", 0.0)):
-        alphas = [c["alpha"] for c in candidate_grid(config)["ridge"]]
-        pick = int(rng.integers(len(alphas)))
-        for i, a in enumerate(alphas):
-            mae = val_mae["ridge"] + offset + (0.0 if i == pick else float(rng.uniform(0.5, 10.0)))
-            rows.append({"experiment": "history", "model": "ridge", "params": json.dumps({"alpha": a}), "val_mae": mae,
-                         "n_hours": n_val, "selected": i == pick, "input_set": input_set})
+                     "n_nonzero_coef": max(2, n_features - 9 * k)})
+    # history: like the real pipeline, the "full" rows ARE the model-selection Ridge rows
+    ridge_rows = [r for r in rows if r["experiment"] == "model_selection" and r["model"] == "ridge"]
+    rows += [{**r, "experiment": "history", "input_set": "full"} for r in ridge_rows]
+    alphas = [c["alpha"] for c in candidate_grid(config)["ridge"]]
+    pick = int(rng.integers(len(alphas)))
+    for i, a in enumerate(alphas):
+        mae = val_mae["ridge"] + 40.0 + (0.0 if i == pick else float(rng.uniform(0.5, 10.0)))
+        rows.append({"experiment": "history", "model": "ridge", "params": json.dumps({"alpha": a}), "val_mae": mae,
+                     "n_hours": n_val, "selected": i == pick, "input_set": "calendar_only"})
     df = pd.DataFrame(rows).reindex(columns=VALIDATION_COLUMNS)
     return df, selected
+
+
+def make_inputs(config: dict) -> pd.DataFrame | None:
+    """inputs.csv built with the REAL data/features code and the pipeline's own inputs_table, so the
+    columns are exactly those of the real file. Returns None until data.py and features.py are
+    implemented (or without hour.csv); the app then shows its "file missing" message for that panel."""
+    try:
+        hourly = data.load_hourly(ROOT / config["data_path"])
+        raw = features.build_raw_features(hourly, hourly.index)
+        period = pd.Series(np.asarray(data.assign_period(hourly.index, config["periods"])), index=hourly.index)
+        prep = features.Preprocessor().fit(raw.loc[(period == "train").to_numpy()])
+    except (NotImplementedError, FileNotFoundError):
+        return None
+    return train_evaluate.inputs_table(raw, prep, period, period.isin(["validation", "test"]).to_numpy())
 
 
 def main() -> None:
@@ -224,11 +287,20 @@ def main() -> None:
     make_coverage(pred).to_csv(args.out / "metrics_coverage.csv", index=False)
     make_residuals_by_hour(pred, default_model).to_csv(args.out / "metrics_residuals_by_hour.csv", index=False)
     validation.to_csv(args.out / "validation_results.csv", index=False)
+    make_lasso_path(validation, config, rng).to_csv(args.out / train_evaluate.LASSO_PATH_FILE, index=False)
+    make_data_audit(config, hours).to_csv(args.out / "data_audit.csv", index=False)
+    make_count_distribution(hours, config).to_csv(args.out / "count_distribution.csv", index=False)
+    inputs = make_inputs(config)
+    if inputs is not None:
+        inputs.to_csv(args.out / "inputs.csv", index=False)
     frozen = {
         **config,
         "selected": selected,
         "default_model": default_model,
         "training_time_definition": "DUMMY: random numbers. The real definition is decided in task 4.8.",
+        "history_experiment": train_evaluate.history_summary(validation),
+        "lasso_experiment": {"zero_tolerance": float(config["lasso_zero_tolerance"]),
+                             "coefficients_file": train_evaluate.LASSO_PATH_FILE, "intercept_excluded_from_count": True},
         "dummy": True,
     }
     (args.out / "config.json").write_text(json.dumps(frozen, indent=2), encoding="utf-8")
@@ -236,6 +308,8 @@ def main() -> None:
 
     source = "hour.csv" if (ROOT / config["data_path"]).is_file() else "synthetic hours (hour.csv not found)"
     print(f"Wrote {len(pred):,} prediction rows from {source} to {args.out} (default model: {default_model})")
+    if inputs is None:
+        print("inputs.csv skipped: needs data.load_hourly, features.build_raw_features and features.Preprocessor")
 
 
 if __name__ == "__main__":

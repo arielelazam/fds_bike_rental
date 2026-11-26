@@ -45,6 +45,25 @@ Notes:
 - Bayesian endpoints use the **raw** mean and are **not** clipped. Negative lower endpoints are kept as they are,
   in this file, in the coverage audit and in the app.
 
+## `inputs.csv`
+
+One row per **recorded validation/test hour**: what every forecast for that hour was built from. These are the same
+hours as `predictions.csv`, which you join on `timestamp`. There is no outcome column, so the file can be shown
+next to a forecast without revealing `cnt`. Used for the row detail of the largest errors (PDF p.21) and for
+chapter 4.
+
+| Column | Meaning | Units | Empty when |
+| --- | --- | --- | --- |
+| `timestamp`, `period` | As in `predictions.csv` | — | never |
+| `hour`, `weekday`, `month` | Calendar of the target hour. `weekday` uses the UCI convention, Sunday = 0 | — | never |
+| `holiday`, `workingday` | 0/1 flags of the target hour, from its own row (known in advance) | — | never |
+| `<input>` | Looked-up value of a history input, e.g. `previous_day_count`. The 7 inputs are listed in `features.HISTORY_FEATURES` | rentals/hour, or the UCI weather scale | the source hour is missing (or, for `previous_24_hour_mean`, any of its 24 hours) |
+| `<input>__source` | The timestamp that was looked up, `YYYY-MM-DD HH:MM`, or `start..end` for the 24-hour mean. Filled even when the value is missing | — | never |
+| `<input>__missing` | `True` when the value was not available | — | never |
+| `<input>__used` | Value the model received **before scaling**: the looked-up value, or the **training median** when missing | as `<input>` | never |
+
+Baseline does not use the history inputs. The app labels them `Unused` for that model.
+
 ## `metrics.csv`
 
 One row per model, scored on **all recorded test hours** (the same hours for every model).
@@ -102,7 +121,28 @@ Every configuration tried on the validation period, plus the two diagnostic expe
 | `input_set` | `calendar_only` or `full` | — | rows that are not `history` |
 
 The `lasso_path` and `history` rows are diagnostics. They are never used to choose the five models or the
-default (checked in `checks/test_model_selection.py`).
+default (checked in `checks/test_model_selection.py`). Both experiments read only training and validation rows and
+run before the freeze; changing test outcomes leaves every row unchanged (`checks/test_pipeline.py`).
+
+- `lasso_path`: one row per tested Lasso penalty. These are the model-selection fits themselves, not refits, so
+  `val_mae` equals the matching `model_selection` row. The coefficients are in `lasso_path.csv`.
+- `history`: Ridge over the same penalty grid, twice. With `input_set = full` the rows are the model-selection Ridge
+  fits. With `calendar_only` the inputs are hour, weekday, month, holiday and workingday only, through a separate
+  Preprocessor fitted on training. Each set keeps its own best penalty. The summary, including calendar-only MAE minus
+  full MAE, is in the frozen `config.json` → `history_experiment`.
+
+## `lasso_path.csv`
+
+The fitted Lasso coefficients for every tested penalty (PDF p.18), for the Regularisation panel. Each penalty has one
+intercept row, followed by one row per encoded predictor in the Preprocessor's column order.
+
+| Column | Meaning | Units | Empty when |
+| --- | --- | --- | --- |
+| `alpha` | Lasso penalty (scikit-learn `alpha`) | — | never |
+| `term` | `intercept` or `coefficient` | — | never |
+| `feature` | `(intercept)`, or the encoded column name, e.g. `hour=08`, `weekday=3`, `previous_day_count` | — | never |
+| `coefficient` | Fitted value, on the scale of the transformed input (history inputs are standardised; one-hot and 0/1 columns are not) | rentals/hour per unit of input | never |
+| `nonzero` | `|coefficient| > lasso_zero_tolerance` (1e-10). Its sum per penalty is `n_nonzero_coef` in `validation_results.csv` | true/false | intercept rows (not counted) |
 
 ## `config.json` (frozen, in `artifacts/`)
 
@@ -116,12 +156,46 @@ it to disk **before** any test-period score is computed.
 | `selected_validation_mae` | `{model id: validation MAE}` of those configurations |
 | `default_model` | The model with the lowest validation MAE (tie rule: model order, then smaller penalty) |
 | `training_time_definition` | What `train_seconds` in `metrics.csv` measures |
+| `model_files` | Paths, relative to the artifacts folder, of the frozen preprocessor, the five models, `manifest.json` and the readable companions (PDF p.13: "model references") |
+| `bayesian_sigma2_estimate` | `{value, method, ridge_alpha, fitted_on}`: the observation-noise variance σ² of the Bayesian model, estimated on training hours only (decision 1). Every Bayesian candidate uses it; only α is chosen on validation |
+| `history_experiment` | `{calendar_only, full}`, each with the kept `params`, `val_mae` and `n_hours`, plus `mae_calendar_only_minus_full` (positive = the full inputs had lower validation error) |
+| `lasso_experiment` | `zero_tolerance`, the coefficients file (`lasso_path.csv`), and the note that the intercept is excluded from the non-zero count |
+
+## `count_distribution.csv`
+
+Training vs validation count distribution for screen 1 (PDF p.20). Bins are fitted on **training** counts only
+(decision 5: 20 equal-width bins from 0 to the training 99th percentile, left-closed, plus an overflow bin) and then
+applied unchanged to validation. Test-period counts are not used.
+
+| Column | Meaning | Units | Empty when |
+| --- | --- | --- | --- |
+| `bin` | Bin number, `0` … `20` (`20` = overflow) | — | never |
+| `label` | Readable range, e.g. `[0, 30.45)` or `[609, inf) overflow` | — | never |
+| `lower`, `upper` | Bin bounds; the bin is `lower ≤ cnt < upper`; the overflow bin has `upper = inf` | rentals/hour | never |
+| `train_count`, `validation_count` | Observed hours of the period whose `cnt` falls in the bin | hours | never |
+| `train_proportion`, `validation_proportion` | Count ÷ observed hours of the period (each column sums to 1) | share | never |
+| `n_train`, `n_validation` | Observed hours in each period (same on every row) | hours | never |
+| `tv` | Total variation distance ½ Σ \|p − q\| over all bins (same on every row) | 0–1 | never |
 
 ## `data_audit.csv`
 
-*Columns are set by task 1.3 (`data.audit`), so this section will be completed there.* Required content
-(PDF p.4, p.22): observed, expected and missing hour counts, plus duplicate and excluded-row counts with reasons,
-broken down by period.
+Written by `data.audit` (task 1.3). One row per period (`train`, `validation`, `test`) plus `all`, which spans
+the earliest period start to the latest period end (PDF p.4, p.22).
+
+| Column | Meaning |
+| --- | --- |
+| `period` | `train`, `validation`, `test` or `all` |
+| `start`, `end` | Period bounds from `config.json`, inclusive, `YYYY-MM-DD HH:MM` |
+| `expected_hours` | Hours in a continuous hourly calendar from `start` to `end` |
+| `observed_hours` | Hours that have a valid row after cleaning |
+| `missing_hours` | `expected_hours - observed_hours`: hours with no valid row. No row is ever created for them, and they are never scored |
+| `duplicate_rows` | Extra rows dropped because their timestamp was already seen (the first occurrence in file order is kept) |
+| `excluded_rows` | Rows dropped because `cnt` was missing, non-finite, negative or non-integer |
+| `exclusion_reasons` | `reason: count` for every dropped row in the period, separated by `;`. Empty when nothing was dropped |
+
+Rows are cleaned in this order: invalid target first, then duplicates, so a valid row is never dropped in favour of
+an invalid duplicate. In the UCI file every count except `missing_hours` is 0 (165 missing hours: 125 train,
+0 validation, 40 test); the duplicate and invalid-target rules are exercised by `checks/test_data.py`.
 
 ## `models/`
 
@@ -141,5 +215,30 @@ reloaded Preprocessor or any reloaded model differs from the in-memory one by mo
 The validation and test replay that writes `predictions.csv` then runs **with the reloaded copies**, so
 the saved predictions come from exactly the files the dashboard loads.
 
-*Still to come (after models.py, tasks 3.1–3.5):* readable companion files for the report and graders: the baseline
-lookup table, the Bayesian *m* and *S*, the Lasso coefficient path, and the histogram bins and proportions.
+### Readable companions
+
+These are written from the same fitted objects, in plain CSV/JSON, so every saved forecast can be checked without
+unpickling anything. `checks/test_pipeline.py::test_readable_model_files_reproduce_predictions_csv` rebuilds
+`predictions.csv` from these files alone. On the real data, Ridge, Lasso and Poisson match exactly, and the Bayesian
+mean and coefficient variance match to within 1e-12.
+
+| File | Content |
+| --- | --- |
+| `preprocessing.json` | `feature_names` (column order), `categories` seen in training per calendar variable, and per history input its training `medians` (the imputation value), `means` and `stds` (scaling after imputation), plus the `rules` for a constant column and an unseen category. To rebuild a row: one-hot `hour`/`weekday`/`month`, keep `holiday`/`workingday` and the `__missing` flags as 0/1, scale each history input as `(value − mean) / std`, where value is `__used` in `inputs.csv` |
+| `baseline_table.csv` | `group` (`pair` or `overall (fallback)`), `hour`, `workingday`, `mean` (training mean count, rentals/hour), `n` (training hours). The fallback row is the mean over all training hours, used for a pair never seen in training. Empty `hour`/`workingday` on the fallback row |
+| `coefficients.csv` | `model` (`ridge`, `lasso`, `poisson`), `term` (`intercept` / `coefficient`), `feature`, `coefficient`. Ridge and Lasso: `raw_mean = b + x'w`. Poisson: `mu = exp(b + x'w)`. `x` is the transformed row described above |
+| `bayesian_posterior_mean.csv` | `feature` (`(intercept)` first, then `feature_names`), `posterior_mean` (*m*), `posterior_sd` (√diag *S*) |
+| `bayesian_posterior_cov.csv` | The posterior covariance *S*, with rows and columns labelled by `feature`. With φ = (1, x): `mu* = φ'm`, `var_coef = φ'Sφ`, `var_total = σ² + var_coef`. σ² and α are in `config.json` → `selected.bayesian` |
+
+The Lasso coefficients for every tested penalty are in `lasso_path.csv`, and the histogram bins and proportions are in
+`count_distribution.csv`, both in the artifacts folder.
+
+Caveat when reading the coefficients: the required input set (PDF pp.6, 19) has exact linear dependencies.
+- Each one-hot block (`hour`, `weekday`, `month`) sums to 1, like the intercept.
+- `workingday + holiday` equals the sum of `weekday=1…5`.
+- The four `previous_hour_*__missing` flags are identical columns, because they all come from the single t − 1h row.
+
+Penalised fits remain unique and forecasts are unaffected. However, a single coefficient in such a group is not
+identifiable from the data. Ridge, for example, splits the shared effect equally: the four flags get −21.92 each.
+In the Bayesian posterior these directions keep a large `posterior_sd` (about 20–87, against at most 0.64 for the
+standardised history inputs). Read these coefficients as a group, not one by one.

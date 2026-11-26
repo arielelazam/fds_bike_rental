@@ -7,14 +7,44 @@ you pick a test hour, get the forecast that could have been made at that moment,
 
 Final project for *Foundations of Data Science*.
 
-- Specification: [docs/SPEC.md](docs/SPEC.md)
+- Assignment (the source of truth): [docs/FoDS_Final_Project_B_Classical.pdf](docs/FoDS_Final_Project_B_Classical.pdf).
+  [docs/SPEC.md](docs/SPEC.md) is a partial Hebrew translation; where they differ, the PDF wins.
 - Work plan, task split and Git workflow: [PROJECT_PLAN.md](PROJECT_PLAN.md)
+- Working rules for AI coding assistants (and for us): [AGENTS.md](AGENTS.md)
 
-**Python:** 3.11–3.13 (developed on 3.13)
+**Python:** 3.13 (developed and tested on 3.13.5). The pinned packages in [requirements.txt](requirements.txt)
+also publish wheels for 3.11 and 3.12, but those versions were not tested. Python 3.14 does not work: the pinned
+numpy has no wheel for it (see [ai_log.md](ai_log.md), entry 7).
+
+**Streamlit documentation:** https://docs.streamlit.io
 
 ---
 
 ## Quick start (fresh checkout)
+
+**1. Clone and create a virtual environment.**
+
+Windows (PowerShell). Use the `py` launcher: on many Windows machines, plain `python` opens the Microsoft Store
+instead of running Python.
+
+```powershell
+git clone https://github.com/arielelazam/fds_bike_rental.git
+cd fds_bike_rental
+py -3.13 -m venv .venv
+Set-ExecutionPolicy -Scope Process Bypass   # only if Activate.ps1 is blocked; affects this window only
+.\.venv\Scripts\Activate.ps1
+```
+
+macOS / Linux:
+
+```bash
+git clone https://github.com/arielelazam/fds_bike_rental.git
+cd fds_bike_rental
+python3 -m venv .venv
+source .venv/bin/activate
+```
+
+**2. With the environment active (the prompt starts with `(.venv)`), run:**
 
 ```bash
 python -m pip install -r requirements.txt
@@ -24,7 +54,52 @@ python -m pytest checks
 streamlit run app.py
 ```
 
-Estimated time to regenerate all results: _TBD (measured in task 6.4)_.
+- `train_evaluate.py` writes every result to `artifacts/`. It took **7.6 s** in the clean-environment run.
+  The rerun reproduces the committed files: only the measured `train_seconds` changes.
+- `pytest checks` should end with **0 failed and 0 skipped**. In the clean-environment run: 179 passed in 149 s.
+- On its first run, Streamlit asks for an email address. Press Enter to skip. The app opens at
+  http://localhost:8501.
+
+Measured on Windows 11 with Python 3.13.5, 2026-11-26. The full record is in
+[docs/checks_record.md](docs/checks_record.md).
+
+### Run the app on the supplied results (no retraining)
+
+The saved models and results are committed in `artifacts/`, so the pipeline step is optional. The app still needs
+`hour.csv`: screen 1 summarises it, and screen 2 builds each forecast's inputs from it at runtime.
+
+```bash
+python -m pip install -r requirements.txt
+python scripts/download_data.py
+streamlit run app.py
+```
+
+The app never retrains and computes no score. Screen 2 recomputes a forecast with the saved model from inputs built
+at runtime and checks it against `artifacts/predictions.csv`. Screen 1 summarises `hour.csv` for the date range
+you choose. Every model result on screens 3 and 4 is read from the saved files.
+
+### What `train_evaluate.py` produces, and in what order
+
+It reads the input [config.json](config.json) (periods, feature rules, hyperparameter grids, tie rule, tolerances)
+and `data/raw/hour.csv`, and writes everything to `artifacts/` (`output_dir` in the config):
+
+1. **Audit:** `data_audit.csv` (expected, observed and missing hours, duplicates and excluded rows per period).
+2. **Inputs:** calendar and exact-timestamp history inputs for every observed hour; `count_distribution.csv`
+   (histogram bins fitted on training counts; training vs validation proportions and TV).
+3. **Preprocessing** fitted on the training period only (medians, one-hot encoding, scaling).
+4. **Selection on validation:** every candidate is fitted on training and scored on validation, plus the Lasso
+   penalty and calendar-only vs full-input Ridge experiments → `validation_results.csv`, `lasso_path.csv`.
+5. **Freeze:** `artifacts/config.json` is written **before any test row is used**. It is the input config plus the
+   selected settings, the default model and the fitted transformation references. Then the fitted models and
+   preprocessing are saved to `artifacts/models/`, reloaded, and checked to reproduce the in-memory forecasts.
+   `inputs.csv` records the inputs of every validation and test hour.
+6. **Replay** of validation and test with the reloaded models → `predictions.csv`, `metrics.csv`,
+   `metrics_coverage.csv`, `metrics_residuals_by_hour.csv`.
+
+`artifacts/config.json` is therefore an output, not something to create by hand. Every file and column (units, and
+what an empty cell means) is described in [docs/outputs.md](docs/outputs.md). `artifacts/models/` holds the fitted
+objects (`*.joblib`) and readable copies (`preprocessing.json`, `baseline_table.csv`, `coefficients.csv`,
+`bayesian_posterior_mean.csv`, `bayesian_posterior_cov.csv`).
 
 ---
 
@@ -36,7 +111,7 @@ Estimated time to regenerate all results: _TBD (measured in task 6.4)_.
 ### 1. Clone
 
 ```bash
-git clone <REPO_URL> fds_bike_rental
+git clone https://github.com/arielelazam/fds_bike_rental.git fds_bike_rental
 cd fds_bike_rental
 ```
 
@@ -49,7 +124,8 @@ py -3.13 -m venv .venv
 .\.venv\Scripts\Activate.ps1
 ```
 
-If PowerShell blocks the script, run this once: `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`
+If PowerShell blocks the script, run `Set-ExecutionPolicy -Scope Process Bypass` (this window only), or once,
+permanently for your user: `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`.
 
 **macOS / Linux**
 
@@ -79,7 +155,7 @@ python scripts/download_data.py
 ### 5. Verify
 
 ```bash
-python -m pytest checks      # some tests fail or skip until their tasks are implemented. That is expected.
+python -m pytest checks      # must end with 0 failed and 0 skipped
 streamlit run app.py
 ```
 
@@ -100,15 +176,16 @@ In VS Code, select the interpreter with `Ctrl+Shift+P` → *Python: Select Inter
 ├── config.json            # input config: period boundaries, feature rules, hyperparameter grids
 ├── checks/                # pytest suite (leakage, missing hours, frozen params, numerics)
 ├── artifacts/             # generated outputs (committed: graders need them)
-│   ├── models/            #   frozen models, preprocessor, Bayesian m and S, ...
-│   └── *.csv, config.json #   predictions, metrics, validation_results, data_audit
+│   ├── models/            #   fitted models, preprocessing, readable coefficients, Bayesian m and S
+│   └── *.csv, config.json #   predictions, metrics, validation results, audit, inputs, frozen config
 ├── data/raw/              # hour.csv (downloaded, git-ignored)
 ├── notebooks/             # EDA (one owner per notebook: NN-<name>-topic.ipynb)
-├── reports/               # report.pdf + figures/
-├── scripts/               # helper scripts (data download)
-├── docs/SPEC.md           # project specification
+├── reports/               # report chapters, OUTLINE.md, figures/; report.pdf at the end
+├── scripts/               # download_data.py, make_figures.py (report figures), make_dummy_artifacts.py (UI placeholders)
+├── docs/                  # the assignment PDF, SPEC.md (partial Hebrew translation), outputs.md, checks_record.md
 ├── ai_log.md              # AI usage log (≥ 6 entries)
-└── PROJECT_PLAN.md        # milestones, tasks, owners
+├── AGENTS.md, CLAUDE.md   # working rules for AI coding assistants
+└── PROJECT_PLAN.md        # milestones, tasks, owners, team decisions
 ```
 
 The module files sit at the repo root (not in `src/`) because the spec requires the exact commands
@@ -135,7 +212,13 @@ https://doi.org/10.24432/C5W894
 
 ## Deliverables
 
-- Report: `reports/report.pdf` _(TBD)_
+- Report: `reports/report.pdf` _(TBD, see [reports/OUTLINE.md](reports/OUTLINE.md))_
 - Screen recording: _(link TBD)_
 - AI usage log: [ai_log.md](ai_log.md)
+- Saved results: [artifacts/](artifacts/) (predictions, metrics, validation results, audit, inputs) and the frozen
+  configuration [artifacts/config.json](artifacts/config.json)
+- Fitted models and preprocessing: [artifacts/models/](artifacts/models/)
 - Output files (columns, units, meaning of empty cells): [docs/outputs.md](docs/outputs.md)
+- Executable checks: [checks/](checks/); record of the checks run: [docs/checks_record.md](docs/checks_record.md)
+- Dependencies: [requirements.txt](requirements.txt) (pinned)
+- Assignment: [docs/FoDS_Final_Project_B_Classical.pdf](docs/FoDS_Final_Project_B_Classical.pdf)

@@ -24,6 +24,8 @@ from scipy.stats import poisson
 from sklearn.linear_model import Ridge
 from streamlit.testing.v1 import AppTest
 
+import metrics
+import models
 import train_evaluate as te
 from models import Forecast
 
@@ -69,14 +71,27 @@ class StandInPreprocessor:
         self.median = float(np.nanmedian(train_raw["previous_hour_count"]))
         self.mean = float(np.nanmean(train_raw["previous_hour_count"]))
         self.std = float(np.nanstd(train_raw["previous_hour_count"])) or 1.0
+        # the attributes features.Preprocessor exposes, which models/preprocessing.json is written from
+        self.categories_ = {"hour": list(range(24))}
+        self.medians_ = {"previous_hour_count": self.median} if self.use_history else {}
+        self.means_ = {"previous_hour_count": self.mean} if self.use_history else {}
+        self.stds_ = {"previous_hour_count": self.std} if self.use_history else {}
         return self
 
     def transform(self, raw):
         hour = np.eye(24)[raw["hour"].to_numpy()]
+        names = [f"hour={h:02d}" for h in range(24)] + ["workingday"]
+        if not self.use_history:                                 # "Calendar only" (history experiment)
+            return np.column_stack([hour, raw["workingday"]]), names
         prev = raw["previous_hour_count"].fillna(self.median).to_numpy()
         X = np.column_stack([hour, raw["workingday"], (prev - self.mean) / self.std,
                              raw["previous_hour_count__missing"].astype(float)])
-        return X, [f"hour={h:02d}" for h in range(24)] + ["workingday", "previous_hour_count", "flag"]
+        return X, names + ["previous_hour_count", "flag"]
+
+    def impute(self, raw):
+        """Same contract as features.Preprocessor.impute: (unscaled values after imputation, flags)."""
+        return (raw[["previous_hour_count"]].fillna(self.median),
+                raw[["previous_hour_count__missing"]].astype(bool))
 
     def save(self, path):
         joblib.dump(self, path)
@@ -93,13 +108,15 @@ class StandInBaseline:
     def fit(self, X, y, calendar=None):
         FIT_LOG["models"].append(("baseline", len(y)))
         df = calendar.assign(y=y)
-        self.table = df.groupby(["hour", "workingday"])["y"].mean()
-        self.overall = float(np.mean(y))
+        g = df.groupby(["hour", "workingday"])["y"]
+        self.table_ = pd.DataFrame({"mean": g.mean(), "n": g.size()}).reset_index()
+        self.overall_mean_ = float(np.mean(y))
         return self
 
     def predict(self, X, calendar=None):
-        mu = self.table.reindex(pd.MultiIndex.from_frame(calendar[["hour", "workingday"]])).to_numpy()
-        mu = np.where(np.isnan(mu), self.overall, mu)
+        lookup = self.table_.set_index(["hour", "workingday"])["mean"]
+        mu = lookup.reindex(pd.MultiIndex.from_frame(calendar[["hour", "workingday"]])).to_numpy()
+        mu = np.where(np.isnan(mu), self.overall_mean_, mu)
         return Forecast(raw_mean=mu, point=mu)
 
 
@@ -112,6 +129,7 @@ class StandInLinear:
     def fit(self, X, y, calendar=None):
         FIT_LOG["models"].append((self.kind, len(y)))
         self.m = Ridge(alpha=self.alpha).fit(X, y)
+        self.coef_, self.intercept_ = self.m.coef_, float(self.m.intercept_)
         return self
 
     def predict(self, X, calendar=None):
@@ -123,27 +141,20 @@ class StandInLasso(StandInLinear):
     kind = "lasso"
 
 
-class StandInPoisson(StandInLinear):
-    kind = "poisson"
+class StandInPoisson(models.PoissonModel):
+    """The real Poisson model (3.3, checked in test_models.py) with the fit logged."""
 
-    def predict(self, X, calendar=None):
-        mu = np.maximum(self.m.predict(X), 1.0)
-        return Forecast(raw_mean=mu, point=mu, lower80=poisson.ppf(0.1, mu), upper80=poisson.ppf(0.9, mu),
-                        lower95=poisson.ppf(0.025, mu), upper95=poisson.ppf(0.975, mu))
+    def fit(self, X, y, calendar=None):
+        FIT_LOG["models"].append(("poisson", len(y)))
+        return super().fit(X, y, calendar)
 
 
-class StandInBayesian(StandInLinear):
-    kind = "bayesian"
+class StandInBayesian(models.BayesianLinearRegression):
+    """The real posterior maths (3.4/3.5, already checked in test_models.py) with the fit logged."""
 
-    def predict(self, X, calendar=None):
-        mu = self.m.predict(X)
-        var_coef = np.full(len(mu), 4.0)
-        var_total = self.sigma2 + var_coef
-        sd = np.sqrt(var_total)
-        return Forecast(raw_mean=mu, point=np.maximum(mu, 0.0),
-                        lower80=mu - 1.28155 * sd, upper80=mu + 1.28155 * sd,
-                        lower95=mu - 1.95996 * sd, upper95=mu + 1.95996 * sd,
-                        var_noise=np.full(len(mu), self.sigma2), var_coef=var_coef, var_total=var_total)
+    def fit(self, X, y, calendar=None):
+        FIT_LOG["models"].append(("bayesian", len(y)))
+        return super().fit(X, y, calendar)
 
 
 def stand_in_toolkit(hourly: pd.DataFrame) -> te.Toolkit:
@@ -166,6 +177,9 @@ def stand_in_toolkit(hourly: pd.DataFrame) -> te.Toolkit:
         residuals_by_hour=lambda y, yh, hours: (
             pd.DataFrame({"hour": hours, "r": np.asarray(y) - np.asarray(yh)}).groupby("hour")["r"]
             .agg(mean_signed_residual="mean", n="size").reset_index()),
+        # metrics.py is implemented (3.6/1.6), so the histogram functions are the real ones
+        histogram_bins=metrics.histogram_bins, bin_proportions=metrics.bin_proportions,
+        total_variation=metrics.total_variation,
     )
 
 
@@ -193,9 +207,13 @@ def train_mask(index) -> np.ndarray:
 
 def test_every_result_file_is_written_with_the_agreed_schema(run):
     out = run["out"]
-    for name in ("data_audit.csv", "validation_results.csv", "config.json", "predictions.csv", "metrics.csv"):
+    for name in ("data_audit.csv", "validation_results.csv", "config.json", "predictions.csv", "metrics.csv",
+                 "inputs.csv"):
         assert (out / name).is_file(), name
     assert tuple(pd.read_csv(out / "predictions.csv").columns) == te.PREDICTION_COLUMNS
+    assert list(pd.read_csv(out / "inputs.csv").columns) == [
+        "timestamp", "period", "hour", "workingday",
+        "previous_hour_count", "previous_hour_count__missing", "previous_hour_count__used"]
     assert list(pd.read_csv(out / "metrics.csv").columns) == ["model", "period", "mae", "rmse", "n_hours",
                                                              "train_seconds", "poisson_nll"]
     frozen = json.loads((out / "config.json").read_text(encoding="utf-8"))
@@ -204,13 +222,86 @@ def test_every_result_file_is_written_with_the_agreed_schema(run):
     assert frozen["training_time_definition"] == te.TRAINING_TIME_DEFINITION
 
 
+def test_bayesian_candidates_share_the_training_sigma2_estimate(run):
+    """Decision 1: sigma2 is estimated on training once; only alpha is searched on validation."""
+    vr = pd.read_csv(run["out"] / "validation_results.csv")
+    frozen = json.loads((run["out"] / "config.json").read_text(encoding="utf-8"))
+    estimate = frozen["bayesian_sigma2_estimate"]
+    params = [json.loads(p) for p in vr.loc[vr["model"] == "bayesian", "params"]]
+    assert {p["sigma2"] for p in params} == {estimate["value"]}
+    assert sorted(p["alpha"] for p in params) == sorted(CONFIG["hyperparameter_grids"]["bayesian"]["alpha"])
+    assert frozen["selected"]["bayesian"]["sigma2"] == estimate["value"] > 0
+    assert estimate["fitted_on"] == "training hours only"
+
+
+def test_lasso_experiment_counts_nonzero_coefficients_without_the_intercept(run):
+    """PDF p.18: every tested penalty with MAE, hours, its coefficients and the non-zero count."""
+    vr = pd.read_csv(run["out"] / "validation_results.csv", float_precision="round_trip")
+    path = pd.read_csv(run["out"] / "lasso_path.csv", float_precision="round_trip")
+    names = json.loads((run["out"] / "models" / "manifest.json").read_text(encoding="utf-8"))["feature_names"]
+    tol = CONFIG["lasso_zero_tolerance"]
+    exp = vr[vr["experiment"] == "lasso_path"].copy()
+    exp["alpha"] = exp["params"].map(lambda p: json.loads(p)["alpha"])
+    assert sorted(exp["alpha"]) == sorted(CONFIG["hyperparameter_grids"]["lasso"]["alpha"])
+    sel = vr[(vr["experiment"] == "model_selection") & (vr["model"] == "lasso")].set_index("params")["val_mae"]
+    for _, row in exp.iterrows():
+        assert row["val_mae"] == sel[row["params"]]          # the same fit, not a refit
+        rows = path[path["alpha"] == row["alpha"]]
+        intercept, coefs = rows[rows["term"] == "intercept"], rows[rows["term"] == "coefficient"]
+        assert len(intercept) == 1 and intercept["nonzero"].isna().all()
+        assert coefs["feature"].tolist() == names
+        assert row["n_nonzero_coef"] == int((coefs["coefficient"].abs() > tol).sum()) == int(coefs["nonzero"].sum())
+    chosen = exp[exp["selected"]]
+    assert len(chosen) == 1 and json.loads(chosen["params"].iloc[0]) == run["frozen"]["selected"]["lasso"]
+    assert run["frozen"]["lasso_experiment"]["zero_tolerance"] == tol
+
+
+def test_history_experiment_tunes_each_input_set_separately(run):
+    """PDF p.19: calendar-only vs full Ridge, >= 3 penalties each, best per set, difference saved."""
+    vr = pd.read_csv(run["out"] / "validation_results.csv", float_precision="round_trip")
+    hist = vr[vr["experiment"] == "history"]
+    alphas = sorted(CONFIG["hyperparameter_grids"]["ridge"]["alpha"])
+    assert len(alphas) >= 3
+    for input_set in ("calendar_only", "full"):
+        part = hist[hist["input_set"] == input_set]
+        assert sorted(json.loads(p)["alpha"] for p in part["params"]) == alphas
+        assert part["selected"].sum() == 1
+        assert part.loc[part["selected"], "val_mae"].iloc[0] == part["val_mae"].min()
+    full = hist[hist["input_set"] == "full"].set_index("params")["val_mae"]
+    ridge = vr[(vr["experiment"] == "model_selection") & (vr["model"] == "ridge")].set_index("params")["val_mae"]
+    pd.testing.assert_series_equal(full.sort_index(), ridge.sort_index())   # full = the principal Ridge fits
+    cal = hist[hist["input_set"] == "calendar_only"]["val_mae"]
+    assert not np.allclose(sorted(cal), sorted(full))                       # a genuinely different input set
+    summary = run["frozen"]["history_experiment"]
+    assert summary["full"]["params"] == run["frozen"]["selected"]["ridge"]
+    assert summary["mae_calendar_only_minus_full"] == summary["calendar_only"]["val_mae"] - summary["full"]["val_mae"]
+    assert summary["calendar_only"]["n_hours"] == summary["full"]["n_hours"]
+
+
+def test_calendar_only_variant_gets_its_own_calendar_only_preprocessor(hourly, tmp_path):
+    flags = []
+    tk = stand_in_toolkit(hourly)
+    make = tk.make_preprocessor
+
+    def recording(use_history=True):
+        flags.append(use_history)
+        return make(use_history)
+
+    tk.make_preprocessor = recording
+    te.run_pipeline(CONFIG, tmp_path, tk)
+    assert flags == [True, False]
+
+
 def test_validation_results_hold_every_candidate_of_the_grid(run):
     vr = pd.read_csv(run["out"] / "validation_results.csv")
     grid = te.candidate_grid(CONFIG, sigma2_base=1.0)
-    assert len(vr) == sum(len(c) for c in grid.values())
-    assert vr.groupby("model").size().to_dict() == {m: len(c) for m, c in grid.items()}
-    assert vr["selected"].sum() == len(te.MODEL_ORDER)
-    assert vr["n_hours"].nunique() == 1                               # same validation hours for all
+    assert list(vr.columns) == list(te.VALIDATION_COLUMNS)
+    sel = vr[vr["experiment"] == "model_selection"]
+    assert len(sel) == sum(len(c) for c in grid.values())
+    assert sel.groupby("model").size().to_dict() == {m: len(c) for m, c in grid.items()}
+    assert sel["selected"].sum() == len(te.MODEL_ORDER)
+    assert vr["n_hours"].nunique() == 1                 # every row, experiments included: the same validation hours
+    assert set(vr["experiment"]) == {"model_selection", "lasso_path", "history"}
 
 
 def test_prediction_rows_carry_outcome_and_consistent_errors(run, hourly):
@@ -283,7 +374,84 @@ def test_empty_residual_hour_gets_n_zero():
     assert res.loc[res["hour"] == 0, "mean_residual"].item() == pytest.approx(-1.0)
 
 
+# ------------------------------------------------------------------ count distribution (task 5.2, PDF p.20)
+
+
+def test_count_distribution_file_uses_training_bins_and_sums_to_one(run, hourly):
+    cd = pd.read_csv(run["out"] / "count_distribution.csv", float_precision="round_trip")
+    assert tuple(cd.columns) == te.COUNT_DISTRIBUTION_COLUMNS
+    periods = assign_period(hourly.index, CONFIG["periods"])
+    train, val = hourly["cnt"][periods == "train"], hourly["cnt"][periods == "validation"]
+    assert cd["train_count"].sum() == len(train) == cd["n_train"].iloc[0]
+    assert cd["validation_count"].sum() == len(val) == cd["n_validation"].iloc[0]
+    assert cd["train_proportion"].sum() == pytest.approx(1.0) and cd["validation_proportion"].sum() == pytest.approx(1.0)
+    assert cd["lower"].iloc[0] == 0 and np.isinf(cd["upper"].iloc[-1])            # starts at 0, ends in overflow
+    assert cd["upper"].iloc[-2] == pytest.approx(np.quantile(train, CONFIG["count_histogram"]["upper_quantile"]))
+    assert cd["tv"].nunique() == 1
+    assert cd["tv"].iloc[0] == pytest.approx(
+        metrics.total_variation(cd["train_proportion"], cd["validation_proportion"]), rel=1e-12)
+
+
+def test_count_distribution_bins_ignore_validation_and_test_values(hourly):
+    """Bins are fitted on training counts only: inflating later counts moves no edge."""
+    tk = stand_in_toolkit(hourly)
+    periods = assign_period(hourly.index, CONFIG["periods"])
+    train, val = hourly["cnt"][periods == "train"].to_numpy(), hourly["cnt"][periods == "validation"].to_numpy()
+    a = te.count_distribution_table(train, val, CONFIG, tk)
+    b = te.count_distribution_table(train, val * 5 + 1000, CONFIG, tk)
+    np.testing.assert_array_equal(a[["lower", "upper"]].to_numpy(), b[["lower", "upper"]].to_numpy())
+    assert b["validation_proportion"].iloc[-1] == 1.0                             # all pushed to overflow
+
+
 # ------------------------------------------------------------------ frozen objects on disk (task 4.6)
+
+
+def read_inputs(out: Path) -> pd.DataFrame:
+    return pd.read_csv(out / "inputs.csv", parse_dates=["timestamp"], float_precision="round_trip")
+
+
+def test_inputs_file_covers_every_scored_hour_and_holds_no_outcome(run):
+    inputs = read_inputs(run["out"])
+    pred = pd.read_csv(run["out"] / "predictions.csv", parse_dates=["timestamp"])
+    default = json.loads((run["out"] / "config.json").read_text(encoding="utf-8"))["default_model"]
+    scored = pred[pred["model"] == default]
+    assert inputs["timestamp"].tolist() == scored["timestamp"].tolist()
+    assert inputs["period"].tolist() == scored["period"].tolist()
+    assert not {"cnt", "actual", "point", "signed_error", "abs_error"} & set(inputs.columns)
+
+
+def test_inputs_used_value_is_the_training_median_only_when_missing(run, hourly):
+    inputs = read_inputs(run["out"])
+    raw = build_raw_features(hourly, hourly.index)
+    median = float(np.nanmedian(raw.loc[train_mask(hourly.index), "previous_hour_count"]))
+    missing = inputs["previous_hour_count__missing"]
+    assert missing.any() and not missing.all()
+    assert inputs["previous_hour_count"].isna().equals(missing)
+    assert (inputs.loc[missing, "previous_hour_count__used"] == median).all()
+    np.testing.assert_array_equal(inputs.loc[~missing, "previous_hour_count__used"],
+                                  inputs.loc[~missing, "previous_hour_count"])
+
+
+def test_inputs_table_keeps_sources_next_to_their_input():
+    """With features.py's real columns (value, __source, __missing), the four columns of an input stay together."""
+    idx = pd.DatetimeIndex(["2012-08-01 07:00", "2012-08-01 08:00", "2012-08-01 09:00"], name="timestamp")
+    raw = pd.DataFrame({"hour": [7, 8, 9], "holiday": 0,
+                        "previous_day_count": [10.0, np.nan, 30.0],
+                        "previous_day_count__source": ["2012-07-31 07:00", "2012-07-31 08:00", "2012-07-31 09:00"],
+                        "previous_day_count__missing": [False, True, False]}, index=idx)
+
+    class Prep:
+        def impute(self, rows):
+            return rows[["previous_day_count"]].fillna(99.0), rows[["previous_day_count__missing"]]
+
+    keep = np.array([False, True, True])
+    table = te.inputs_table(raw, Prep(), pd.Series(["train", "test", "test"], index=idx), keep)
+    assert list(table.columns) == ["timestamp", "period", "hour", "holiday", "previous_day_count",
+                                   "previous_day_count__source", "previous_day_count__missing",
+                                   "previous_day_count__used"]
+    assert table["previous_day_count__source"].tolist() == ["2012-07-31 08:00", "2012-07-31 09:00"]
+    assert table["previous_day_count__used"].tolist() == [99.0, 30.0]
+    assert table["period"].tolist() == ["test", "test"]
 
 
 def test_models_folder_holds_preprocessor_five_models_and_manifest(run):
@@ -297,6 +465,55 @@ def test_models_folder_holds_preprocessor_five_models_and_manifest(run):
     assert manifest["default_model"] == run["frozen"]["default_model"]
     assert manifest["feature_names"][:2] == ["hour=00", "hour=01"]           # readable names kept
     assert {"numpy", "pandas", "scikit-learn", "joblib", "python"} <= set(manifest["versions"])
+
+
+def test_frozen_config_references_every_saved_model_file(run):
+    """PDF p.13: selected settings, model references and default in config.json."""
+    refs = run["frozen"]["model_files"]
+    paths = [refs["preprocessor"], refs["manifest"], *refs["models"].values(), *refs["readable"].values()]
+    assert set(refs["models"]) == set(te.MODEL_ORDER)
+    for rel in paths:
+        assert (run["out"] / rel).is_file(), rel
+
+
+def test_readable_model_files_reproduce_predictions_csv(run, hourly):
+    """The CSV/JSON companions alone give the saved forecasts: b + x'w (Ridge, Lasso), exp(b + x'w)
+    (Poisson), phi'm and phi'S phi (Bayesian), the lookup mean (baseline)."""
+    out, mdir = run["out"], run["out"] / "models"
+    prep = joblib.load(mdir / "preprocessor.joblib")
+    doc = json.loads((mdir / "preprocessing.json").read_text(encoding="utf-8"))
+    assert doc["feature_names"] == json.loads((mdir / "manifest.json").read_text(encoding="utf-8"))["feature_names"]
+    assert doc["medians"] == prep.medians_ and doc["means"] == prep.means_ and doc["stds"] == prep.stds_
+
+    raw = build_raw_features(hourly, hourly.index)
+    scored = np.isin(assign_period(hourly.index, CONFIG["periods"]), ["validation", "test"])
+    X, _ = prep.transform(raw)
+    X, cal = X[scored], raw.loc[scored, ["hour", "workingday"]]
+    pred = pd.read_csv(out / "predictions.csv", float_precision="round_trip")
+    saved = {m: pred[pred["model"] == m].reset_index(drop=True) for m in te.MODEL_ORDER}
+
+    coefs = pd.read_csv(mdir / "coefficients.csv", float_precision="round_trip")
+    for model in ("ridge", "lasso", "poisson"):
+        c = coefs[coefs["model"] == model]
+        b = c.loc[c["term"] == "intercept", "coefficient"].iloc[0]
+        w = c.loc[c["term"] == "coefficient", "coefficient"].to_numpy()
+        assert c.loc[c["term"] == "coefficient", "feature"].tolist() == doc["feature_names"]
+        eta = b + X @ w
+        np.testing.assert_allclose(np.exp(eta) if model == "poisson" else eta, saved[model]["raw_mean"], rtol=1e-9, atol=1e-9)
+
+    m = pd.read_csv(mdir / "bayesian_posterior_mean.csv", float_precision="round_trip")
+    S = pd.read_csv(mdir / "bayesian_posterior_cov.csv", index_col="feature", float_precision="round_trip")
+    assert m["feature"].tolist() == ["(intercept)", *doc["feature_names"]] == list(S.columns) == list(S.index)
+    phi = np.column_stack([np.ones(len(X)), X])
+    np.testing.assert_allclose(phi @ m["posterior_mean"].to_numpy(), saved["bayesian"]["raw_mean"], rtol=1e-9, atol=1e-9)
+    np.testing.assert_allclose(np.einsum("ij,jk,ik->i", phi, S.to_numpy(), phi), saved["bayesian"]["var_coef"], rtol=1e-9)
+    np.testing.assert_allclose(m["posterior_sd"] ** 2, np.diag(S.to_numpy()), rtol=1e-12)
+
+    table = pd.read_csv(mdir / "baseline_table.csv", float_precision="round_trip")
+    pairs = table[table["group"] == "pair"].astype({"hour": int, "workingday": int}).set_index(["hour", "workingday"])["mean"]
+    fallback = table.loc[table["group"] == "overall (fallback)", "mean"].iloc[0]
+    looked_up = pairs.reindex(pd.MultiIndex.from_frame(cal.astype(int))).to_numpy()
+    np.testing.assert_array_equal(np.where(np.isnan(looked_up), fallback, looked_up), saved["baseline"]["raw_mean"])
 
 
 def test_reloaded_objects_reproduce_predictions_csv(run, hourly):
@@ -343,10 +560,11 @@ def test_pipeline_stops_when_a_reloaded_model_differs(hourly, tmp_path):
 
 
 def test_preprocessor_and_candidates_see_training_rows_only(run, hourly):
-    (fit_index,) = run["log"]["preprocessor"]
-    assert train_mask(fit_index).all()
+    fits = run["log"]["preprocessor"]                  # full inputs + calendar-only (history experiment)
+    assert len(fits) == 2
     n_train = int(train_mask(hourly.index).sum())
-    assert len(fit_index) == n_train
+    for fit_index in fits:
+        assert train_mask(fit_index).all() and len(fit_index) == n_train
     assert run["log"]["models"] and all(n == n_train for _, n in run["log"]["models"])
 
 
@@ -377,6 +595,10 @@ def test_changing_test_outcomes_does_not_change_any_choice(run, hourly, tmp_path
     a = pd.read_csv(run["out"] / "validation_results.csv", float_precision="round_trip")
     b = pd.read_csv(tmp_path / "validation_results.csv", float_precision="round_trip")
     pd.testing.assert_frame_equal(a, b, check_exact=True)
+    for name in ("lasso_path.csv",):                     # the two validation experiments, PDF p.19 §1
+        pd.testing.assert_frame_equal(pd.read_csv(run["out"] / name, float_precision="round_trip"),
+                                      pd.read_csv(tmp_path / name, float_precision="round_trip"), check_exact=True)
+    assert frozen["history_experiment"] == run["frozen"]["history_experiment"]
 
 
 # ------------------------------------------------------------------ integration with the dashboard
@@ -394,17 +616,34 @@ def test_pipeline_output_loads_in_the_dashboard(run, monkeypatch):
     np.testing.assert_array_equal(shown["MAE"].to_numpy(), saved.loc[list(te.MODEL_ORDER), "mae"].to_numpy())
 
 
-def test_real_entry_point_reports_what_blocks_it(monkeypatch):
-    """Until data/features/models/metrics are implemented, `python train_evaluate.py` must stop with a
-    clear message, not a traceback in the middle of the run."""
-    import data
+class EmptyModel:
+    """What a model class looks like in models.py before it is written: no constructor args, no fit."""
 
-    try:
-        data.load_hourly(ROOT / CONFIG["data_path"])
-    except NotImplementedError:
-        pass
-    else:
-        pytest.skip("data.load_hourly is implemented; the blocked-message check no longer applies")
+
+def test_stub_model_class_stops_the_pipeline_before_any_work(hourly, tmp_path):
+    tk = stand_in_toolkit(hourly)
+    tk.model_classes = {**tk.model_classes, "ridge": EmptyModel}
+    with pytest.raises(te.PipelineBlocked, match="EmptyModel has no fit/predict"):
+        te.run_pipeline(CONFIG, tmp_path / "out", tk)
+    assert not (tmp_path / "out").exists()
+
+
+def _stub_stage():
+    raise NotImplementedError
+
+
+@pytest.mark.parametrize(("failure", "expected"), [
+    (te.PipelineBlocked("models.RidgeModel has no fit/predict yet"), "models.RidgeModel has no fit/predict"),
+    (NotImplementedError(), "_stub_stage is not implemented"),
+])
+def test_entry_point_turns_a_blocked_stage_into_a_clear_exit(failure, expected, monkeypatch):
+    """`python train_evaluate.py` must stop with one clear line, not a traceback in the middle of the run."""
+    def blocked(config, out_dir):
+        if isinstance(failure, NotImplementedError):
+            _stub_stage()
+        raise failure
+
+    monkeypatch.setattr(te, "run_pipeline", blocked)
     monkeypatch.setattr("sys.argv", ["train_evaluate.py", "--config", str(ROOT / "config.json")])
-    with pytest.raises(SystemExit, match="Pipeline blocked"):
+    with pytest.raises(SystemExit, match=f"Pipeline blocked: .*{expected}"):
         te.main()
