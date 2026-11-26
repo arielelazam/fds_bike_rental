@@ -21,10 +21,12 @@ Team rules:
 | 8 | Checking | Ariel | Decision 1: how the Bayesian noise variance σ² is chosen | **Yes, rejected** | ✅ |
 | 9 | Checking | Doron | 5.5 why Poisson intervals cover 23% instead of 80% | No | ✅ |
 | 10 | Checking | Doron | 5.5 / 7.4 what the largest error (2012-10-02 08:00) does and does not show | No | ✅ |
+| 11 | Checking | Or | 7.2 report: an AI-drafted hypothesis naming outside events | **Yes, corrected** | ✅ |
 
 > Rejected/corrected requirement: entry 8 is a recommendation the human rejected after checking it against
 > the PDF. Entries 5 and 6 are AI proposals corrected after a failing check (entry 1 is the proposal that
-> entry 5 corrected).
+> entry 5 corrected). Entry 11 is an AI-drafted report claim removed by its owner
+> after checking it against the PDF.
 
 ---
 
@@ -32,21 +34,27 @@ Team rules:
 
 - **Author:** Or
 - **Date:** 2026-11-18
-- **Task:** Implement `data.load_hourly` and `data.audit`. The pipeline calls `audit(load_hourly(path), periods)`,
-  so `audit` receives data that is already clean, yet it must report duplicates and invalid rows with reasons.
-- **Prompt sent:** after the AI offered to implement 1.1–1.3, I replied:
+- **Task:** Implement `data.load_hourly` and `data.audit` (critical path). The pipeline calls
+  `audit(load_hourly(path), periods)`, so `audit` receives data that is already clean, yet it must still report
+  duplicates and invalid rows with their reasons. The design question: how does `audit` learn what was removed?
+- **Prompt sent:** the AI had listed my open tasks and asked:
+  > Want me to open branch `or/1.1-load-hourly` and start implementing them? Or review PR #61 first?
+
+  I replied:
   > סבבה, תוודא שאתה לא שולח מיילים
   > ואשמח שתסביר לי מה עשית תוך כדי
 
-  *Translation:* "OK, make sure you don't send emails, and I'd like you to explain what you're doing as you go."
+  *Translation:* "OK. Make sure you don't send emails, and please explain what you're doing as you go."
+  Asking for a running explanation is what put the design choice below in front of me before any code was
+  committed.
 - **AI response (excerpt):**
   > The pipeline calls `audit(hourly, periods)` with the output of `load_hourly`, data that's already clean. But
   > `audit` also has to report duplicates and dropped rows, and by then they're gone. My fix, which leaves the
   > contract unchanged: `load_hourly` will record what it removed (timestamp and reason) in `df.attrs["dropped"]`,
   > and `audit` will read it from there. No signature changes, so nothing else in the code breaks.
-- **Decision:** Accepted: it keeps both signatures the pipeline already uses. The AI also put the invalid-target
-  filter *before* the duplicate rule, so a valid row is never dropped in favour of an invalid duplicate.
-  **Later corrected (entry 5):** the first version stored a DataFrame in `attrs`, which broke serialisation.
+- **Decision:** Accepted, because it keeps both signatures the pipeline already calls. I also kept the AI's rule
+  order: the invalid-target filter runs *before* the duplicate rule, so a valid row is never dropped in favour
+  of an invalid duplicate. **Later corrected (entry 5):** storing a DataFrame in `attrs` broke serialisation.
 - **Code reference:** `data.py` (`clean_hourly`, `audit`), `checks/test_data.py`; commit `ff81e10`, PR #63.
 - **Verification run:** `python -m pytest checks/test_data.py` → 11 passed. On the real `hour.csv`: 17,379 rows,
   unique sorted index, 165 missing hours (125 train, 0 validation, 40 test), 0 duplicates, 0 invalid counts.
@@ -126,11 +134,12 @@ Team rules:
 
 - **Author:** Or
 - **Date:** 2026-11-18
-- **Task:** Review PR #61 (screen 1, task 5.2) against the real `data.py` instead of the dummy loader.
+- **Task:** I am the reviewer of PR #61 (screen 1, task 5.2). Check it against the real `data.py` from PR #63,
+  not against the temporary loader it was written with.
 - **Prompt sent:**
   > בוא נעשה את שלושת הדברים שלי שאמרת.
 
-  *Translation:* "Let's do the three things of mine you mentioned." (review #61, chapter 2 data part, this log)
+  *Translation:* "Let's do the three things of mine you mentioned." The first of the three was this review.
 - **AI response (excerpt):** the AI merged #61 locally onto PRs #63–#65. The suite passed, but printed
   `UserWarning: Could not serialize pd.DataFrame.attrs: Object of type DataFrame is not JSON serializable`. It
   re-ran with `-W error::UserWarning`, and `checks/test_app_shell.py` failed on the Data overview page at
@@ -185,7 +194,11 @@ Team rules:
 - **Date:** 2026-11-18
 - **Task:** Get `pytest checks` running locally (task 0.2). It stopped at collection with
   `ModuleNotFoundError: No module named 'joblib'`.
-- **Prompt sent:** the same request as entry 1 (the environment had to work before 1.1 could be tested).
+- **Prompt sent:** the same message as entry 1:
+  > סבבה, תוודא שאתה לא שולח מיילים
+  > ואשמח שתסביר לי מה עשית תוך כדי
+
+  The failure surfaced while carrying it out: 1.1 could not be tested until the environment worked.
 - **AI response (excerpt):** `pip install -r requirements-dev.txt` failed while building numpy from source:
   ```
   ..\meson.build:1:0: ERROR: Unknown compiler(s): [['icl'], ['cl'], ['cc'], ['gcc'], ['clang'], ['clang-cl'], ['pgcc']]
@@ -358,6 +371,43 @@ Team rules:
   2012-10-02 07:00:00   260.0  383.8        -123.8
   2012-10-02 08:00:00   134.0  547.8        -413.8
   ```
+
+---
+
+### Entry 11 — Checking — removing an AI-drafted hypothesis that named outside events (task 7.2)
+
+- **Author:** Or
+- **Date:** 2026-11-26
+- **Task:** Bring my report sections 2.1–2.3 (PR #66) in line with the report rules adopted on 2026-11-26
+  (AGENTS.md §7): the assistant drafts, explains each section to its owner, and nothing is committed before the
+  owner approves. The 2026-11-18 draft, written by the AI, linked the three longest gaps in `hour.csv` to named
+  storms (Hurricane Sandy, a January 2011 snowstorm, Hurricane Irene), labelled as a hypothesis.
+- **Prompt sent:** item 2 of a four-item reply about the open report work:
+  > 2. הסבר לי בבקשה שוב
+
+  *Translation:* "2. Please explain it to me again." (the section-by-section explanation the rules require)
+- **AI response (excerpt):**
+  > **Remove hypothesis 2.** Hypothesis 1 rests on the data (the minimum is 1). Hypothesis 2 brings in outside
+  > events the data doesn't show, and the PDF (p.21) and `AGENTS.md` forbid "inventing an event or a weather
+  > cause".
+
+  The same explanation flagged that the gap statistics and the training missing-input shares came from a
+  one-off command rather than a saved file, and that p.3 (availability assumption) and p.6 (why each input is
+  available at issue time) were not covered explicitly.
+- **Decision:** **Corrected.** I replied:
+  > בוא נחזור לפרק 2, אני מאשר את כל ההצעות
+
+  *Translation:* "Let's go back to chapter 2. I approve all the suggestions."
+  The storm hypothesis was removed. The chapter now keeps one hypothesis, which the data supports (no recorded
+  hour has `cnt = 0`), and says it offers no cause for the longer gaps. The other three points were fixed in
+  the same commit: `scripts/chapter2_numbers.py` now prints every number that is not in a saved file, and
+  2.1/2.3 cover pp.3 and 6.
+- **Code reference:** `reports/chapter2_data_and_modelling.md`, `scripts/chapter2_numbers.py`; commit `be937f7`,
+  PR #66.
+- **Verification run:** `python scripts/chapter2_numbers.py` → 75 gaps, 68 missing hours at 03:00–04:00,
+  minimum `cnt` 1, matching the text. Its validation/test missing counts are identical to `artifacts/inputs.csv`
+  (5 / 28 / 39 / 118 in test, 0 in validation). `python -m pytest checks -W error::UserWarning` → 214 passed;
+  `ruff check .` → clean.
 
 ---
 
