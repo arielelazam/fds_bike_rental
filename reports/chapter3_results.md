@@ -477,7 +477,82 @@ Three boundaries apply to interpreting this result:
 
 ## 3.5 Training vs. validation count distribution (total variation distance)
 
-*[Or (proposed): training-fitted histogram bins, TV = 0.2846, ranges that shifted most and relation to validation performance. Source: `artifacts/count_distribution.csv`; **Data overview → 3 · Count distribution**.]*
+To check whether hourly demand shifted between model fitting and validation selection, we compare the
+empirical distribution of recorded counts over the fixed full training period (`2011-01-01` –
+`2012-04-30`, $n = 11{,}539$ hours) and the fixed full validation period (`2012-05-01` – `2012-07-31`,
+$n = 2{,}208$ hours). Test counts are not used here. In this section, "distribution" means the share
+of observed hours in each rental-count bin, distinct from a model's forecast distribution for a single
+hour (Section 3.2).
+
+Under Decision 5 (`artifacts/config.json → count_histogram`), common bin edges were fitted on training
+counts only and frozen before inspecting validation: 20 equal-width left-closed bins $[a, b)$ of width
+30.45 rentals/hour from 0 to the training 99th percentile (`609.0`), plus one overflow bin
+$[609, \infty)$ (21 bins total). Every count, including zero and the maximum, lands in exactly one
+bin. The bin edges, counts, proportions, and total variation distance are stored in
+`artifacts/count_distribution.csv` and shown in **Data overview → 3 · Count distribution: training vs
+validation**, separately from the date-filtered overview plot.
+
+![Training vs. validation count distribution with shared training-fitted bins](figures/count_distribution.png)
+
+*Figure 3.5 — Share of observed hours per training-fitted rental-count bin in training ($n = 11{,}539$)
+and validation ($n = 2{,}208$), with $\text{TV} = 0.2846$. Source: `artifacts/count_distribution.csv`;
+same chart and 21-bin table in **Data overview → 3 · Count distribution**.*
+
+### Total variation distance and bins that shifted most
+
+With training proportion $p_b$ and validation proportion $q_b$ in bin $b$, the binned total variation
+distance is
+
+$$\text{TV} = \frac{1}{2} \sum_{b=0}^{20} |p_b - q_b| = \mathbf{0.2846}$$
+
+on $[0, 1]$ (0 = identical binned proportions, 1 = disjoint). Because TV depends on the bin edges,
+Table 3.5 reports the exact boundaries of the eight bins with the largest absolute share changes,
+along with the combined split at 243.6 rentals/hour (all 21 bins appear in
+`artifacts/count_distribution.csv`).
+
+| Bin | Count range (rentals/hour) | Training count ($n=11{,}539$) | Training share $p_b$ | Validation count ($n=2{,}208$) | Validation share $q_b$ | Shift $q_b - p_b$ |
+| ---: | --- | ---: | ---: | ---: | ---: | ---: |
+| 0 | `[0, 30.45)` | 2,754 | 23.87% | 345 | 15.63% | −8.24 pp |
+| 20 | `[609, inf) overflow` | 117 | 1.01% | 202 | 9.15% | +8.13 pp |
+| 2 | `[60.9, 91.35)` | 1,107 | 9.59% | 83 | 3.76% | −5.83 pp |
+| 3 | `[91.35, 121.8)` | 974 | 8.44% | 68 | 3.08% | −5.36 pp |
+| 4 | `[121.8, 152.25)` | 903 | 7.83% | 94 | 4.26% | −3.57 pp |
+| 8 | `[243.6, 274.05)` | 413 | 3.58% | 147 | 6.66% | +3.08 pp |
+| 16 | `[487.2, 517.65)` | 89 | 0.77% | 75 | 3.40% | +2.63 pp |
+| 1 | `[30.45, 60.9)` | 1,116 | 9.67% | 162 | 7.34% | −2.33 pp |
+| — | All bins `< 243.6` (bins 0–7) | 8,980 | 77.82% | 1,107 | 50.14% | −27.69 pp |
+| — | All bins `≥ 243.6` (bins 8–20) | 2,559 | 22.18% | 1,101 | 49.86% | +27.69 pp |
+
+*Table 3.5 — The eight individual bins with the largest absolute share changes between training and
+validation, plus the aggregate split at 243.6 rentals/hour. Source: `artifacts/count_distribution.csv`
+($\text{TV} = 0.2846$).*
+
+Demand shifts upward across the board in validation. Every bin below 213.15 rentals/hour (bins 0–6)
+loses share, led by `[0, 30.45)` (−8.24 percentage points, from 23.87% to 15.63%) and the `[60.9, 152.25)`
+range (bins 2–4 combined: −14.76 pp). Every bin from 213.15 upward (bins 7–20) gains share. Overall,
+hours below 243.6 rentals fall from 77.82% in training to 50.14% in validation, while hours at or
+above 243.6 more than double from 22.18% to 49.86%. The single largest upward move is in the overflow
+bin `[609, ∞)`, which rises ninefold (9.02×) from 1.01% (117 training hours, by definition the top 1%)
+to 9.15% (202 validation hours).
+
+### Relation to validation performance and limits of TV
+
+This upward shift puts three validation results from earlier sections in context. Calendar-only models
+with fixed training weights and no year predictor — the seasonal baseline (validation MAE 123.8847)
+and calendar-only Ridge (115.1690, Section 3.4) — have no way to follow a period in which almost half
+of all hours exceed 243.6 rentals and 9.15% exceed the training 99th percentile. By contrast,
+full-input Ridge (50.2284), Bayesian (50.2302), and Lasso (50.2313) receive updated lagged counts
+during replay and adapt to the higher demand level without refitting. *Hypothesis:* placing 9.15% of
+validation hours above the training 99th percentile also widens absolute count fluctuations —
+consistent with Bayesian validation residual variance rising to 2.255× the training $\sigma^2$
+estimate (Section 3.2) — and pushes Poisson's log-link linear predictor beyond its training range
+(validation MAE 83.9607).
+
+A high TV distance alone does not establish a cause or prove model failure. The training period covers
+16 months spanning two winters (`Jan 2011` – `Apr 2012`), whereas validation covers three summer
+months (`May` – `Jul 2012`), so seasonal mix and multi-year system growth are confounded inside
+$\text{TV} = 0.2846$. Whether any model degrades under the shift has to be assessed from forecast
+errors and residual diagnostics (Sections 3.1–3.2 and 3.6), not from TV by itself.
 
 ## 3.6 Largest errors and hourly residuals
 
