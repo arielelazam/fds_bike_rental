@@ -1,16 +1,110 @@
 <!--
 DRAFT of report chapter 3 (task 7.3).
-Owners (reports/OUTLINE.md): Ariel (3.1–3.2, proposed), Doron (3.3–3.4), Or (3.5–3.6, proposed).
-Every number in 3.3–3.4 comes from artifacts/validation_results.csv, artifacts/lasso_path.csv,
-artifacts/config.json, artifacts/data_audit.csv, artifacts/count_distribution.csv and
-artifacts/models/preprocessing.json.
+Owners (reports/OUTLINE.md): Doron (3.1–3.4, taking 3.1–3.2 from Ariel's proposal), Or (3.5–3.6, proposed).
+Every number in 3.1 and 3.3–3.4 comes from artifacts/metrics.csv, artifacts/predictions.csv,
+artifacts/validation_results.csv, artifacts/lasso_path.csv, artifacts/config.json,
+artifacts/data_audit.csv, artifacts/count_distribution.csv and artifacts/models/preprocessing.json.
 -->
 
 # 3. Results
 
 ## 3.1 Five-model point errors and validation vs. test ranking
 
-*[Ariel (proposed): five-model MAE/RMSE against the seasonal baseline, MAE vs. RMSE, validation selection vs. test ranking. Sources: `artifacts/metrics.csv`, `artifacts/validation_results.csv`, `artifacts/predictions.csv`; **Compare models**.]*
+All five selected models were frozen after validation selection (`artifacts/config.json`) and replayed
+without retraining on the exact same **3,632 observed test hours** (`2012-08-01 00:00` –
+`2012-12-31 23:00`; 40 missing calendar hours excluded and never imputed as zero). As required by the
+scoring convention (Sections 2.4–2.5), point forecasts are unrounded; Ridge, Lasso, and Bayesian point
+predictions are clipped at zero ($\hat{y} = \max(0, \text{raw mean})$, which activated on 160 test
+hours for Ridge and Bayesian and 161 for Lasso), while Seasonal baseline and Poisson means are already
+non-negative. Full-test scores are stored in `artifacts/metrics.csv`, per-hour forecasts in
+`artifacts/predictions.csv`, and validation selection scores in `artifacts/validation_results.csv`; the
+dashboard displays both tables side by side under **Compare models → 1 · Model selection on validation,
+then the full test period**.
+
+| Model | Selected setting (validation) | Validation MAE (2,208 h) | Test MAE (3,632 h) | Test RMSE (3,632 h) | $\Delta$ Test MAE vs. baseline | RMSE / MAE | Train time (s) |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Seasonal baseline | `—` | 123.8847 | 115.8183 | 162.5811 | — | 1.404 | 0.014 |
+| **Ridge regression (default ★)** | `alpha=0.01` | **50.2284** | **48.9555** | **73.4153** | −66.8628 (−57.73%) | 1.500 | 0.018 |
+| Lasso regression | `alpha=0.001` | 50.2313 | 48.9612 | 73.4192 | −66.8571 (−57.73%) | 1.500 | 0.777 |
+| Poisson count forecast | `alpha=1e-05` | 83.9607 | 86.6299 | 174.7027 | −29.1884 (−25.20%) | 2.017 | 0.260 |
+| Bayesian linear regression | `alpha=0.0001, sigma2=2349.13` | 50.2302 | 48.9569 | 73.4167 | −66.8614 (−57.73%) | 1.500 | 0.018 |
+
+*Table 3.1 — Validation MAE (2012-05-01 – 2012-07-31) alongside full-test MAE, RMSE, improvement over
+the seasonal baseline, RMSE/MAE ratio, and training time (2012-08-01 – 2012-12-31), shown in fixed
+model order. Training time (`train_seconds` in `artifacts/metrics.csv`) measures wall-clock seconds to
+fit the `Preprocessor` on training hours plus the selected model configuration, excluding data loading,
+feature construction, candidate search, and prediction (`artifacts/config.json → training_time_definition`).
+Sources: `artifacts/validation_results.csv` and `artifacts/metrics.csv`.*
+
+![Default model actual vs. predicted rentals during the first seven test days](figures/actual_vs_predicted_first_test_week.png)
+
+*Figure 3.1 — Recorded hourly counts versus Ridge (default) point forecasts over the first seven days
+of the test period (`2012-08-01` – `2012-08-07`). Missing hours are left as gaps, never zero. Source:
+`artifacts/predictions.csv`; same view with interactive model/date selectors in **Compare models →
+3 · Actual vs predicted**.*
+
+### Performance relative to the seasonal baseline
+
+Every regression method reduces test MAE relative to the `(hour, workingday)` seasonal baseline
+(115.8183 rentals/hour), but the methods split cleanly into two tiers:
+
+- **The three linear models (Ridge, Bayesian, Lasso)** cut test MAE by **57.73%** (about 66.86
+  rentals/hour, down to 48.96) and cut test RMSE by **54.84%** (about 89.16 rentals/hour, down from
+  162.58 to 73.42). Across all 3,632 test hours their point scores are virtually indistinguishable:
+  test MAE spans only 0.0057 rentals/hour (48.9555 to 48.9612) and test RMSE spans 0.0039
+  rentals/hour (73.4153 to 73.4192). This near-tie is consistent with all three methods sharing the
+  exact same 59 encoded predictors and selecting very small regularisation penalties on validation.
+  Figure 3.1 shows that Ridge closely tracks both weekday twin-peak commutes and the single midday
+  weekend dome (4–5 August 2012), while still under- or over-shooting sharp peaks.
+- **Poisson regression** improves test MAE over the baseline by 29.1884 rentals/hour (−25.20%, to
+  86.6299), yet trails the three linear models by 37.67 rentals/hour in MAE and performs **worse**
+  than the seasonal baseline in test RMSE (174.7027 vs. 162.5811, an increase of +12.1216 rentals/hour
+  or +7.46%).
+
+All five models train in under one second under the documented timing definition: Baseline (0.014 s),
+Ridge (0.018 s), and Bayesian (0.018 s) are fastest, followed by Poisson (0.260 s) and Lasso
+(0.777 s, coordinate descent).
+
+### Why MAE and RMSE diverge — especially for Poisson
+
+MAE weights every error linearly, whereas RMSE squares errors before averaging and is therefore
+dominated by large misses. For the seasonal baseline (`RMSE / MAE = 1.404`) and the three linear
+models (`RMSE / MAE = 1.500`), RMSE sits roughly 40%–50% above MAE because occasional large errors
+occur during sharp demand transitions (analysed in Section 3.6 and Chapter 4).
+
+For Poisson regression, however, **`RMSE / MAE` jumps to 2.017**, reversing its standing against the
+baseline (better on MAE, worse on RMSE). Inspection of `artifacts/predictions.csv` shows the cause in
+the error tail: on the test period, Poisson emits **207** hourly forecasts with $\mu > 1{,}000$ and
+**109** hours with $|\text{actual} - \mu| > 500$. Its three largest test misses are extreme
+over-predictions at 18:00 rush hour: `2012-09-11 18:00` ($\mu = 2{,}531.50$ vs. actual `877`, error
+$-1{,}654.50$), `2012-10-24 18:00` ($\mu = 2{,}342.19$ vs. actual `858`, error $-1{,}484.19$), and
+`2012-09-20 18:00` ($\mu = 2{,}328.53$ vs. actual `900`, error $-1{,}428.53$).
+
+*Hypothesis:* Under the log link $\mu(x) = \exp(b + x^\top w)$, the standardised lagged counts enter
+linearly inside the exponent. When late-2012 rush-hour counts exceed the typical 2011–early-2012
+training range, the exponential link extrapolates multiplicatively rather than linearly, inflating
+peak predictions well beyond observed system capacity and inflating squared errors disproportionately.
+
+### Validation selection vs. test ranking
+
+The dashboard's default model is **Ridge regression (`alpha=0.01`)** solely because it achieved the
+lowest validation MAE (50.2284 across 2,208 validation hours), edging out Bayesian linear regression
+(50.2302, difference 0.0018) and Lasso (50.2313, difference 0.0029). That choice and all five models'
+hyperparameters were frozen in `artifacts/config.json` before any test score was computed.
+
+On the subsequent test period, the full five-model ranking is unchanged:
+Ridge (48.9555) < Bayesian (48.9569) < Lasso (48.9612) < Poisson (86.6299) < Baseline (115.8183).
+That agreement is an observed post-hoc outcome, not the basis for choosing Ridge: test scores are
+never used to select or re-order the default model, and the 0.0014 MAE gap between Ridge and
+Bayesian on test is negligible in operational terms (in practice, choosing Bayesian over Ridge trades
+essentially zero point-error cost for explicit predictive intervals; see Section 3.2).
+
+Finally, test MAE is slightly lower than validation MAE for Baseline (115.82 vs. 123.88), Ridge
+(48.96 vs. 50.23), Bayesian (48.96 vs. 50.23), and Lasso (48.96 vs. 50.23), whereas Poisson worsens
+from 83.96 to 86.63. *Hypothesis:* Validation covers May–July 2012 (sustained summer peak demand),
+whereas test runs from August through December 2012 and includes lower-volume autumn and winter
+months, reducing average absolute error scales for the baseline and linear models while August–October
+rush hours still trigger extreme exponential forecasts in Poisson.
 
 ## 3.2 Poisson probability score and interval coverage
 
