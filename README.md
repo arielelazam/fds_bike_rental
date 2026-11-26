@@ -18,6 +18,30 @@ Final project for *Foundations of Data Science*.
 
 ## Quick start (fresh checkout)
 
+**1. Clone and create a virtual environment.**
+
+Windows (PowerShell). Use the `py` launcher: on many Windows machines, plain `python` opens the Microsoft Store
+instead of running Python.
+
+```powershell
+git clone https://github.com/arielelazam/fds_bike_rental.git
+cd fds_bike_rental
+py -3.13 -m venv .venv
+Set-ExecutionPolicy -Scope Process Bypass   # only if Activate.ps1 is blocked; affects this window only
+.\.venv\Scripts\Activate.ps1
+```
+
+macOS / Linux:
+
+```bash
+git clone https://github.com/arielelazam/fds_bike_rental.git
+cd fds_bike_rental
+python3 -m venv .venv
+source .venv/bin/activate
+```
+
+**2. With the environment active (the prompt starts with `(.venv)`), run:**
+
 ```bash
 python -m pip install -r requirements.txt
 python scripts/download_data.py          # fetches data/raw/hour.csv from UCI
@@ -26,7 +50,14 @@ python -m pytest checks
 streamlit run app.py
 ```
 
-Estimated time to regenerate all results: _TBD (measured in task 6.4)_.
+- `train_evaluate.py` writes every result to `artifacts/`. It took **7.6 s** in the clean-environment run.
+  The rerun reproduces the committed files: only the measured `train_seconds` changes.
+- `pytest checks` should end with **0 failed and 0 skipped**. In the clean-environment run: 179 passed in 149 s.
+- On its first run, Streamlit asks for an email address. Press Enter to skip. The app opens at
+  http://localhost:8501.
+
+Measured on Windows 11 with Python 3.13.5, 2026-11-26. The full record is in
+[docs/checks_record.md](docs/checks_record.md).
 
 ---
 
@@ -38,7 +69,7 @@ Estimated time to regenerate all results: _TBD (measured in task 6.4)_.
 ### 1. Clone
 
 ```bash
-git clone <REPO_URL> fds_bike_rental
+git clone https://github.com/arielelazam/fds_bike_rental.git fds_bike_rental
 cd fds_bike_rental
 ```
 
@@ -51,7 +82,8 @@ py -3.13 -m venv .venv
 .\.venv\Scripts\Activate.ps1
 ```
 
-If PowerShell blocks the script, run this once: `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`
+If PowerShell blocks the script, run `Set-ExecutionPolicy -Scope Process Bypass` (this window only), or once,
+permanently for your user: `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`.
 
 **macOS / Linux**
 
@@ -81,7 +113,7 @@ python scripts/download_data.py
 ### 5. Verify
 
 ```bash
-python -m pytest checks      # some tests fail or skip until their tasks are implemented. That is expected.
+python -m pytest checks      # must end with 0 failed and 0 skipped
 streamlit run app.py
 ```
 
@@ -140,4 +172,5 @@ https://doi.org/10.24432/C5W894
 - Report: `reports/report.pdf` _(TBD)_
 - Screen recording: _(link TBD)_
 - AI usage log: [ai_log.md](ai_log.md)
+- Checks record (clean-environment run, manual app check): [docs/checks_record.md](docs/checks_record.md)
 - Output files (columns, units, meaning of empty cells): [docs/outputs.md](docs/outputs.md)
