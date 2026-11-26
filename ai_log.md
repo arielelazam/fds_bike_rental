@@ -17,6 +17,7 @@ Team rules:
 | 4 | Implementation | Doron | 3.4 posterior / predictive (suggested) | | open |
 | 5 | Checking | Or | 2.6 / 6.1 leakage and missing-hour checks (suggested) | | open |
 | 6 | Debugging | Ariel | 5.4 download-equals-display check | **Yes, corrected** | ✅ |
+| 9 | Checking | Doron | 5.5 why Poisson intervals cover 23% instead of 80% | No | ✅ |
 
 > Still needed: **at least one more rejected/corrected record** among entries 1, 2, 4 and 5.
 
@@ -81,6 +82,57 @@ Team rules:
 - **Verification run:** re-ran `python -m pytest checks/test_compare_models.py` → 11 passed (previously 2 failed).
   Full suite `python -m pytest checks` → 15 passed, 8 skipped, and the 4 failures that were already expected
   (they wait for tasks 3.x and 3.6).
+
+---
+
+### Entry 9 — Checking — why the Poisson 80% intervals cover only 23% of test hours
+
+- **Author:** Doron
+- **Date:** 2026-11-26
+- **Task:** Check the *Interval coverage* panel of the new *Inspect model behaviour* screen (task 5.5, PDF p.17)
+  before accepting it: is the low Poisson coverage a bug in the screen or a property of the model?
+- **Prompt sent:** Doron asked the AI which parts of the screen he should check. It listed four review topics. He chose
+  the first one and sent it as written in that list:
+  > ב-Poisson הכיסוי הוא 23% במקום 80%. האם זה נראה לך הגיוני? מה זה אומר על המודל?
+
+  *Translation:* "For Poisson the coverage is 23% instead of 80%. Does that seem reasonable to you? What does it say
+  about the model?"
+- **AI response (excerpt):** before answering, the AI read the saved files and computed a dispersion check. It said
+  the coverage is computed correctly (inclusive bounds, saved endpoints, both covered by checks) and gave two causes:
+  > אם הממוצע החזוי הוא כ-200, ההנחה היא סטיית תקן של כ-14 בלבד. לכן רווח ה-80% צר מאוד: **רוחב ממוצע של 37.5 השכרות** (לעומת 124.6 בבייסיאני).
+  > כדי לבדוק את ההנחה, חישבתי את הממוצע של (y − μ)² / μ. אם Poisson היה מתאים, הוא היה יוצא בערך 1. **בוולידציה הוא 37.7** (במבחן 42.4).
+
+  *Translation:* "If the predicted mean is about 200, the assumption is a standard deviation of only about 14. So the
+  80% interval is very narrow: a mean width of 37.5 rentals (against 124.6 for the Bayesian model). To check the
+  assumption, I computed the mean of (y − μ)² / μ. If Poisson fitted, it would be about 1. On validation it is 37.7
+  (42.4 on test)."
+
+  The second cause was the mean itself: Poisson validation MAE 84.0 against 50.2 for Ridge, and test forecasts up to
+  μ = 2,531, which the AI labelled a hypothesis (history inputs enter linearly inside the log link, so `exp` inflates
+  them). It also pointed out that the counts are overdispersed around Ridge's forecasts too (ratio about 20).
+- **Decision:** Accepted the explanation. No change to the model: it is frozen, and a test result must not drive a
+  change. Possible improvements (a negative-binomial or quasi-Poisson model, log of the history counts) are hypotheses
+  for chapter 4 that would need a validation experiment. The dispersion figures came from a one-off command, not from a
+  saved file, so they cannot be quoted in the report until they are saved (AGENTS.md §7).
+- **Code reference:** no code change. Read `artifacts/predictions.csv` and `artifacts/metrics_coverage.csv`. The panel
+  is `app.py` → `_panel_coverage` (task 5.5).
+- **Verification run:** a one-off Python command over `artifacts/predictions.csv` (Poisson and Ridge rows,
+  validation and test) and `artifacts/metrics_coverage.csv` (`group_type == "all"`). Its full output:
+  ```
+     model  level    n  coverage  mean_width
+   poisson   0.80 3632  0.234581   37.467511
+   poisson   0.95 3632  0.347742   57.266795
+  bayesian   0.80 3632  0.723018  124.575346
+  bayesian   0.95 3632  0.836454  190.521551
+  validation n 2208 MAE 83.96 Pearson dispersion mean((y-mu)^2/mu) 37.66 median mu 239.0 max mu 1731.1
+     ridge mean((y-point)^2/point) for point>=20: 19.77
+  test n 3632 MAE 86.63 Pearson dispersion mean((y-mu)^2/mu) 42.4 median mu 195.9 max mu 2531.5
+     ridge mean((y-point)^2/point) for point>=20: 21.11
+  test poisson: share mu > 1.5*actual 0.224  share mu < actual/1.5 0.165
+     raw_mean  actual  lower80  upper80
+  1018.399115   681.0    978.0   1059.0
+  ```
+  The last row is the PDF p.15 example hour, 2012-08-01 08:00.
 
 ---
 
