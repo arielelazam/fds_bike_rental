@@ -18,6 +18,7 @@ Team rules:
 | 5 | Checking | Or | 2.6 / 6.1 leakage and missing-hour checks (suggested) | | open |
 | 6 | Debugging | Ariel | 5.4 download-equals-display check | **Yes, corrected** | ✅ |
 | 9 | Checking | Doron | 5.5 why Poisson intervals cover 23% instead of 80% | No | ✅ |
+| 10 | Checking | Doron | 5.5 / 7.4 what the largest error (2012-10-02 08:00) does and does not show | No | ✅ |
 
 > Still needed: **at least one more rejected/corrected record** among entries 1, 2, 4 and 5.
 
@@ -133,6 +134,62 @@ Team rules:
   1018.399115   681.0    978.0   1059.0
   ```
   The last row is the PDF p.15 example hour, 2012-08-01 08:00.
+
+---
+
+### Entry 10 — Checking — what the largest error shows, and what it does not
+
+- **Author:** Doron
+- **Date:** 2026-11-26
+- **Task:** Check the *Largest errors* panel of screen 4 (task 5.5, PDF p.21 §1) and prepare one of the three error
+  cases for chapter 4 (task 7.4, PDF p.21 §3: "distinguish observed evidence from hypotheses … Do not invent an event
+  or weather cause absent from the data").
+- **Prompt sent:** the third of the four review topics the AI had listed (see entry 9), sent as written:
+  > הטעות הגדולה ביותר היא 2012-10-02 08:00, בפועל 134 מול תחזית של 548. מה אפשר להסיק מהקלטים, ומה אסור להסיק?
+
+  *Translation:* "The largest error is 2012-10-02 08:00, actual 134 against a forecast of 548. What can be inferred
+  from the inputs, and what must not be inferred?"
+- **AI response (excerpt):** the AI read `hour.csv` and `predictions.csv` around that hour before answering. It
+  separated observed facts (none of the inputs missing; 260 at 07:00, 784 a day earlier, 805 a week earlier;
+  `weathersit` = 3 recorded from 06:00 to 11:00, which is not a model input; low counts all morning; nearby working
+  days at 08:00 between 705 and 839) from inferences:
+  > המודל עשה מה שהקלטים "אמרו" לו. שלושה מהקלטים (784, 805, והשעה 08) נראו כמו יום שלישי רגיל, והתחזית 548 עקבית איתם.
+  > אסור לקבוע שהגשם גרם לירידה. זו השערה סבירה, לא הוכחה. בבוקר שאחרי (3.10 08:00) הלחות הייתה זהה, 0.88, ונרשמו 809.
+
+  *Translation:* "The model did what the inputs 'told' it. Three of the inputs (784, 805 and hour 08) looked like a
+  normal Tuesday, and the forecast of 548 is consistent with them. It must not be concluded that the rain caused the
+  drop. That is a plausible hypothesis, not proof. The next morning (3.10 08:00) the humidity was the same, 0.88, and
+  809 were recorded."
+
+  It also noted that this over-prediction runs against the average pattern at 08:00 (mean residual +45.9,
+  under-prediction), that the target hour's own weather may not be used (leakage), and that adding the *previous
+  hour's* `weathersit` is only a proposal to test on validation.
+- **Decision:** Accepted as a candidate case for chapter 4, with the facts and the hypothesis kept apart as above. No
+  code change. The `weathersit` values and the neighbouring hours are not shown in the app, so in the report they are
+  quoted from `hour.csv` with the command below.
+- **Code reference:** no code change. Read `data/raw/hour.csv` (through `data.load_hourly`) and
+  `artifacts/predictions.csv`. The panel is `app.py` → `_panel_largest_errors` (task 5.5).
+- **Verification run:** a one-off Python command over `hour.csv` (2012-10-02 04:00–14:00; 08:00 on working days
+  2012-09-24 to 2012-10-12; training-period counts at 08:00 on working days by `weathersit`) and Ridge's rows in
+  `predictions.csv`. Output (excerpt):
+  ```
+                       cnt  weathersit  temp   hum  windspeed  workingday  holiday
+  2012-10-02 06:00:00  179           3  0.58  0.83     0.1045           1        0
+  2012-10-02 07:00:00  260           3  0.58  0.83     0.1045           1        0
+  2012-10-02 08:00:00  134           3  0.60  0.88     0.0000           1        0
+  2012-10-02 09:00:00   86           3  0.58  0.88     0.1343           1        0
+  2012-10-02 10:00:00   45           3  0.58  0.88     0.1343           1        0
+  2012-10-03 08:00:00  809           2  0.88
+  training: share of hours with hum>=0.83: 0.202
+  training weathersit at 08:00 working days, mean cnt by weathersit:
+               mean  size
+  weathersit             
+  1           422.3   189
+  2           385.0   105
+  3           253.3    36
+  2012-10-02 07:00:00   260.0  383.8        -123.8
+  2012-10-02 08:00:00   134.0  547.8        -413.8
+  ```
 
 ---
 
