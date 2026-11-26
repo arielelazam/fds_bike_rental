@@ -55,7 +55,33 @@ they happened. Tasks: 6.4 (clean-environment run) and 6.5 (this record, includin
 
 ---
 
-## 6.5 Manual app check (PDF p.23 §4)
+## 6.5 Manual app check (PDF p.23 §4) (2026-11-26)
 
-_To do:_ forecast, Reveal, changing the model or the hour, one large error, the downloads, agreement with
-`predictions.csv`, and the `Unavailable` labels.
+- **Who:** Ariel and Doron at the browser. The assistant compared what they saw with the saved files.
+- **What ran:** `main` at commit `cf5dbf5` (screens 1–4 merged), the committed `artifacts/`, started with
+  `streamlit run app.py --server.port 8501 --server.headless true`. Starting the app by the README commands
+  themselves was checked in the clean-environment run above (6.4).
+- **How values were compared:** each value on screen was compared with the matching row of
+  `artifacts/predictions.csv`, read with `float_precision="round_trip"`. The screen rounds to 2 or 4 decimals.
+
+| # | PDF p.23 §4 item | What was done | Seen on screen | Saved value | Result |
+| --- | --- | --- | --- | --- | --- |
+| 1 | Forecast an observed test hour | Screen 2, 2012-08-01 08:00, Ridge, **Forecast** | Point forecast 664.38; "Prediction intervals: **Unavailable**"; "Agrees with the saved forecast in `predictions.csv` (\|difference\| = 0.0e+00, tolerance 1e-06)"; history window 2012-07-25 08:00 to 2012-08-01 07:00 | `point` 664.377497 | Pass |
+| 2 | Reveal its outcome | **Reveal actual count** | Recorded count 681; signed error +16.62; absolute error 16.62 | `actual` 681, `signed_error` = `abs_error` = 16.622503 | Pass |
+| 3 | Switch model / hour | Model changed to Bayesian | The previous forecast and outcome disappeared; **Reveal** disabled until a new forecast | — | Pass |
+| 3b | Intervals for a method with a distribution | **Forecast** with Bayesian | 664.37; 80% [602.04, 726.69]; 95% [569.05, 759.68]; σ² 2349.13, φᵀSφ 15.89, v* 2365.02 | `point` 664.366097; 80% [602.042308, 726.689886]; 95% [569.050087, 759.682108]; `var_noise` 2349.132948, `var_coef` 15.890936, `var_total` 2365.023883 | Pass |
+| 4 | Inspect a largest-error case | Screen 4 → Largest errors, row 2 clicked | "Selected hour: 2012-09-25 17:00–17:59 (Tuesday) · rank 2 of 10 · Ridge regression"; actual 967; forecast 576.19; signed residual +390.81; raw mean 576.1857 | `actual` 967, `point` 576.185733, `signed_error` 390.814267 | Pass |
+| 5 | Download the displayed data; labels kept | Screen 3 → Actual vs predicted, Ridge, 2012-08-01 – 2012-08-07, **Download displayed forecasts (CSV)** | Plot title "Ridge regression · test period, 2012-08-01 – 2012-08-07"; file `forecasts_test_ridge_2012-08-01_2012-08-07.csv` | 168 rows (no missing hour in that week), model `ridge` only, same columns; `pandas.testing.assert_frame_equal(..., check_exact=True)` against the saved rows passed | Pass |
+| 6 | Invalid / unavailable selection gives a clear message, not a zero forecast | Screen 2, date 2012-10-29 (23 of 24 hours missing) | Hour list offers only 00:00–00:59; "Not selectable on this date (no record, so nothing to forecast or score): 01:00, …, 23:00" | 23 hours of 2012-10-29 have no row | Pass |
+
+Not checked by hand in this session:
+- That the recorded count is hidden before **Reveal**: not confirmed in words. It did not appear in the screenshots of
+  step 1, and `checks/test_forecast_screen.py::test_reveal_only_after_click_and_matches_pdf_example` covers it.
+- A date outside the test period: the date picker is bounded to the first and last recorded test day
+  (`min_value`/`max_value` in `app.py`), so it cannot be chosen. Not tried by hand.
+
+The automated checks behind the same properties: `checks/test_forecast_screen.py` (nothing shown before Forecast,
+Reveal only after a click, any change clears forecast and reveal, saved values for every model, missing hours not
+selectable), `checks/test_runtime_forecast.py` (runtime forecast equals `predictions.csv` for every test hour and
+model), `checks/test_compare_models.py` (download equals the displayed rows) and `checks/test_inspect_screen.py`
+(screen 4).
