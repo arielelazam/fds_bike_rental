@@ -1,5 +1,6 @@
 <!--
-DRAFT of report chapter 2 (task 7.2). Owners: Or (2.1–2.3, data and preprocessing), Ariel (2.4–2.6, models).
+DRAFT of report chapter 2 (task 7.2). Owners: Or (2.1–2.3, data and preprocessing, this file), Doron (2.4–2.6, models, in
+reports/chapter2_models.md).
 Sources of the numbers in 2.1–2.3: artifacts/data_audit.csv (audit by period), artifacts/models/preprocessing.json
 (training medians), artifacts/inputs.csv (missing inputs in validation and test), and
 `python scripts/chapter2_numbers.py` (gaps, night hours, minimum count, missing inputs in training).
@@ -146,16 +147,5 @@ model. `test_medians_means_and_stds_come_from_training_rows_only` (`checks/test_
 for the preprocessing alone, and `test_transform_after_load_gives_the_same_matrix` checks that the saved copy
 transforms exactly as the fitted one.
 
-## 2.4 The five models
-
-*[Ariel: model definitions and settings.]*
-
-## 2.5 Hyperparameter search and the default model
-
-*[Ariel: validation results, winners per family, tie rule, the chosen default. From `validation_results.csv`
-and `artifacts/config.json`.]*
-
-## 2.6 A Bayesian forecast worked by hand
-
-*[Ariel: predictive mean and variance, with the variance split into its three components, for one real input
-from the trained model.]*
+*Sections 2.4–2.6 (the five models, hyperparameter search and the default model, a Bayesian forecast worked
+by hand) continue in `reports/chapter2_models.md`.*
