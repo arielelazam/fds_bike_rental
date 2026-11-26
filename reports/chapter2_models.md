@@ -6,7 +6,8 @@ reports/chapter2_data_and_modelling.md); paste directly under 2.3 once PR #66 me
 Every number comes from artifacts/config.json, artifacts/validation_results.csv,
 artifacts/predictions.csv, artifacts/inputs.csv, artifacts/models/baseline_table.csv,
 artifacts/models/preprocessing.json, artifacts/models/bayesian_posterior_mean.csv and
-artifacts/models/bayesian_posterior_cov.csv.
+artifacts/models/bayesian_posterior_cov.csv (secondary summaries reproduced by
+`python scripts/report_diagnostics.py`).
 -->
 
 ## 2.4 The five models
@@ -221,10 +222,11 @@ comfortably inside both intervals.
 
 While this single hour is well covered, the full test audit (Section 3.2) shows that the homoscedastic
 Gaussian assumption does not match hourly bike-rental data uniformly across the day. Overall test
-coverage is 72.30% at 80% and 83.65% at 95% because post-training raw residual variance (`5,387.59`) is
-2.293× the training estimate $\sigma^2 = 2{,}349.13$. More importantly, because $\sigma^2$ dominates
-$v_*$, interval width stays nearly constant across all 24 hours (`124.54`–`124.67` at 80%), causing
+coverage is 72.30% at 80% and 83.65% at 95% because post-training Bayesian unclipped raw-residual
+variance (`5,387.59`, `ddof = 0`, reproduced by `python scripts/report_diagnostics.py`) is 2.293× the
+training estimate $\sigma^2 = 2{,}349.13$. More importantly, because $\sigma^2$ dominates $v_*$,
+interval width stays nearly constant across all 24 hours (`124.54`–`124.67` at 80%), causing
 over-coverage overnight (`96.71%`–`100.00%` during 00:00–05:00, with 878 negative lower endpoints at
-80% and 1,097 at 95%) alongside sharp under-coverage during busy commute transitions (`13.25%` at
-09:00 and `17.76%` at 17:00). Section 4.2 proposes heteroscedastic group-level noise estimation as a
-validation improvement.
+80% and 1,097 at 95%, `scripts/report_diagnostics.py`) alongside sharp under-coverage during busy
+commute transitions (`13.25%` at 09:00 and `17.76%` at 17:00). Section 4.2 proposes heteroscedastic
+group-level noise estimation as a validation exercise.
