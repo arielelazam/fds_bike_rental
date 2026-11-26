@@ -2,9 +2,11 @@
 DRAFT of report chapter 4 (task 7.4).
 Owner: Doron (taking Chapter 4 by agreement with Or).
 Every number in 4.1–4.4 comes from artifacts/predictions.csv, artifacts/inputs.csv,
-artifacts/models/coefficients.csv, artifacts/metrics_residuals_by_hour.csv,
-artifacts/metrics_coverage.csv, artifacts/config.json, data/raw/hour.csv,
-docs/checks_record.md and the pytest suite in checks/.
+artifacts/models/coefficients.csv, artifacts/models/baseline_table.csv,
+artifacts/metrics_residuals_by_hour.csv, artifacts/metrics_coverage.csv, artifacts/config.json,
+data/raw/hour.csv, docs/checks_record.md and checks/. Secondary summary diagnostics computed over
+artifacts/predictions.csv are reproduced by `python scripts/report_diagnostics.py` (PR #95); the
+training-period humidity share on data/raw/hour.csv is recorded in ai_log.md Entry 10.
 -->
 
 # 4. Limitations and improvements
@@ -31,44 +33,47 @@ inputs in any case). Sources: `artifacts/predictions.csv` and `artifacts/inputs.
 ### Case 1: `2012-10-02 08:00` — over-prediction of −413.80 (actual 134, forecast 547.80)
 
 **Observed evidence.** This is Ridge's largest test error (rank 1). The target is a Tuesday working day
-with zero missing inputs. Its 24-hour and 168-hour count lags look like a normal weekday morning peak
-(`previous_day_count = 784` on 1 October 08:00; `previous_week_count = 805` on 25 September 08:00),
-while `previous_hour_count = 260` at 07:00 is low for a weekday morning (`previous_24_hour_mean = 273.04`).
-In `data/raw/hour.csv`, `weathersit = 3` (the dataset's light-rain/snow/thunderstorm category) is
-recorded continuously from 06:00 through 11:00 — including at 07:00 (`t − 1h`, already observable at
-issue time) — alongside low counts throughout the morning (`179` at 06:00, `260` at 07:00, `134` at
-08:00, `86` at 09:00; `ai_log.md` Entry 10). The model does not receive `weathersit`; its previous-hour
-weather inputs are `temp = 0.58`, `hum = 0.83`, and `windspeed = 0.1045`. High humidity alone does not
-separate this morning from normal mornings: 20.2% of training hours have `hum ≥ 0.83`, and the very
-next morning (`2012-10-03 08:00`) also recorded `hum = 0.88` with `weathersit = 2` and 809 rentals.
-In terms of the hourly residual pattern (Section 3.6), this over-prediction of −413.80 runs opposite
-to Ridge's average +45.86 under-prediction at 08:00.
+with zero missing inputs. Its 24-hour and 168-hour count lags are similar to typical weekday morning
+peaks (`previous_day_count = 784` on 1 October 08:00; `previous_week_count = 805` on 25 September
+08:00), while `previous_hour_count = 260` at 07:00 (above the training `(07:00, workingday=1)` mean of
+231.38 in `artifacts/models/baseline_table.csv`) and `previous_24_hour_mean = 273.04`. In
+`data/raw/hour.csv`, `weathersit = 3` (the dataset's light-rain/snow/thunderstorm category) is recorded
+continuously from 06:00 through 11:00 — including at 07:00 (`t − 1h`, already observable at issue time)
+— alongside low counts throughout the morning (`179` at 06:00, `260` at 07:00, `134` at 08:00, `86` at
+09:00; `ai_log.md` Entry 10). The model does not receive `weathersit`; its previous-hour weather inputs
+are `temp = 0.58`, `hum = 0.83`, and `windspeed = 0.1045`. High humidity alone does not separate this
+morning from normal mornings: 20.2% of training hours have `hum ≥ 0.83` (`(train["hum"] >= 0.83).mean()`
+on `data/raw/hour.csv`, `ai_log.md` Entry 10), and the very next morning (`2012-10-03 08:00`) also
+recorded `hum = 0.88` with `weathersit = 2` and 809 rentals. In terms of the hourly residual pattern
+(Section 3.6), this over-prediction of −413.80 runs opposite to Ridge's average +45.86
+under-prediction at 08:00.
 
 **Hypothesis on what the model missed.** Because `previous_day_count` (+17.40 per std),
 `previous_week_count` (+38.89 per std), and `hour=08` (+83.84) all pointed to a routine Tuesday rush
 hour and the continuous weather inputs gave no clear adverse signal, Ridge followed the usual morning
-ramp while the condition recorded in `weathersit = 3` coincided with a sharp drop in commuting. This
-does not prove precipitation caused the drop; adding `previous_hour_weathersit` would need to be tested
-on validation before making any claim.
+ramp while the condition recorded in `weathersit = 3` coincided with a sharp drop in rentals. This does
+not prove precipitation caused the drop; adding `previous_hour_weathersit` would need to be tested on
+validation before making any claim.
 
 ### Case 2: `2012-09-25 17:00` — under-prediction of +390.81 (actual 967, forecast 576.19)
 
 **Observed evidence.** Rank 2 overall is a Tuesday working day at 17:00 with zero missing inputs.
 Recorded demand nearly doubled from 16:00 (`previous_hour_count = 495`) to 17:00 (`actual = 967`),
 matching the previous day's 17:00 peak (`previous_day_count = 898` on 24 September, `weathersit = 1`).
-At `t − 1h` (16:00), conditions were mild and dry (`temp = 0.66`, `hum = 0.39`, `windspeed = 0.2985`,
-`weathersit = 1`). In contrast, the 168-hour lag (`2012-09-18 17:00`) was only `previous_week_count = 338`;
-in `data/raw/hour.csv`, that earlier Tuesday 17:00 row had `weathersit = 3` and `hum = 0.88`. This
-+390.81 under-prediction aligns directly with Ridge's positive mean residual at 17:00 (+36.34; hourly
-MAE 141.23, Section 3.6).
+At `t − 1h` (16:00), conditions were recorded as `weathersit = 1` with `temp = 0.66`, `hum = 0.39`, and
+`windspeed = 0.2985`. In contrast, the 168-hour lag (`2012-09-18 17:00`) was only
+`previous_week_count = 338`; in `data/raw/hour.csv`, that earlier Tuesday 17:00 row had
+`weathersit = 3` and `hum = 0.88`. This +390.81 under-prediction aligns directly with Ridge's positive
+mean residual at 17:00 (+36.34; hourly MAE 141.23, `python scripts/report_diagnostics.py`, Section 3.6).
 
 **Hypothesis on what the model missed.** Two factors likely combined here. First, Ridge places a
 larger positive weight on `previous_week_count` (+38.89 per std) than on `previous_day_count` (+17.40),
 with no way to down-weight a week-old observation that occurred under `weathersit = 3`, so the 338
 count from 18 September dragged the 25 September forecast down. Second, Ridge uses an additive
-`hour=17` weight (+71.40) without an `hour × workingday` interaction, which averages working-day
-evening commutes with much flatter weekend 17:00 curves and therefore under-predicts steep working-day
-jumps from 16:00 to 17:00.
+`hour=17` weight (+71.40) without an `hour × workingday` interaction, averaging over two opposite
+16:00→17:00 shapes in `artifacts/models/baseline_table.csv`: the working-day training mean rises from
+233.62 at 16:00 to 428.13 at 17:00, whereas the non-working-day training mean falls from 296.20 at
+16:00 to 268.74 at 17:00.
 
 ### Case 3: `2012-10-09 08:00` — under-prediction of +347.22 (actual 713, forecast 365.78)
 
@@ -76,7 +81,7 @@ jumps from 16:00 to 17:00.
 exactly one week after Case 1. At 07:00 (`t − 1h`), `hour.csv` shows `weathersit = 1`, `cnt = 362`
 (102 rentals higher than at 07:00 on 2 October), `temp = 0.38`, `hum = 0.83`, and `windspeed = 0.2537`;
 at 08:00, demand reached 713 (`weathersit = 2`). Both longer lags, however, were unusually low for a
-working-day 08:00, and `hour.csv` explains both from recorded fields alone: `previous_day_count = 397`
+working-day 08:00, and `hour.csv` shows both from recorded fields alone: `previous_day_count = 397`
 comes from `2012-10-08 08:00`, which is marked `holiday = 1, workingday = 0` in `hour.csv`, and
 `previous_week_count = 134` is Case 1 (`2012-10-02 08:00`, `weathersit = 3`) echoing seven days later.
 This +347.22 miss lies in the same direction as Ridge's +45.86 average under-prediction at 08:00
@@ -92,20 +97,24 @@ forecast far below actual demand.
 
 ## 4.2 Concrete failure modes and proposed improvements
 
-Across Chapter 3 and Section 4.1, three recurring failure modes stand out in the saved results. Each
-proposal below is designed for a future validation experiment only; per the chronological protocol,
-the submitted models, preprocessing, and `artifacts/config.json` remain frozen when reporting
-final-test scores.
+Three recurring failure modes were identified while inspecting the final-test diagnostics (Section 3.6
+and **Inspect model behaviour**), and each is also visible on the validation period
+(`python scripts/report_diagnostics.py` over `artifacts/predictions.csv`). Each proposal below is
+defined for a future validation exercise only; per the chronological protocol, the submitted models,
+preprocessing, and `artifacts/config.json` remain frozen when reporting final-test scores.
 
 ### Mode 1: Commute-hour residual bias and lag-calendar mismatch in linear models
 
-**Observed failure.** Ridge's test residuals repeat at every commute transition: average
-under-prediction at 07:00 (+50.08), 08:00 (+45.86), and 17:00 (+36.34), followed by average
-over-prediction at 09:00 (−45.39), 18:00 (−19.22), and 19:00 (−34.31) (Section 3.6). Cases 2 and 3
-further show that fixed additive weights neither separate working-day from weekend hour shapes nor
-distinguish a `t − 24h` or `t − 168h` count taken from a holiday/weekend from one taken from a
-working day, while Case 1 shows that `weathersit` at `t − 1h` is unavailable to the model even though
-it is recorded before issue time.
+**Observed failure.** Found on the final-test residual audit (Section 3.6), Ridge's test residuals
+repeat at every commute transition: average under-prediction at 07:00 (+50.08), 08:00 (+45.86), and
+17:00 (+36.34), followed by average over-prediction at 09:00 (−45.39), 18:00 (−19.22), and 19:00
+(−34.31). The same diurnal pattern is already present on **validation** (`python scripts/report_diagnostics.py`,
+$n = 92$ hours per clock hour): mean residuals are +64.69 at 07:00, +41.64 at 08:00, −38.44 at 09:00,
++65.23 at 17:00, and −22.66 at 19:00 (18:00 is near zero at +0.54). Cases 2 and 3 further show that
+fixed additive weights neither separate working-day from weekend hour shapes nor distinguish a
+`t − 24h` or `t − 168h` count taken from a holiday/weekend from one taken from a working day, while
+Case 1 shows that `weathersit` at `t − 1h` is unavailable to the model even though it is recorded
+before issue time.
 
 **Proposed change.** Add three time-available feature extensions as separate ablations: (a) 48 binary
 `hour × workingday` interaction indicators (matching the grouping already used by `SeasonalBaseline`),
@@ -119,19 +128,22 @@ replay builds the exact same inputs), and `checks/test_leakage_and_missing.py` /
 `checks/test_preprocessor.py` (to verify the prediction boundary and training-only fit on the new
 columns).
 
-**Validation test.** Fit the updated `Preprocessor` and tune Ridge over its penalty grid on the 11,539
-training hours only, adding (a), (b), and (c) one at a time. Evaluate each variant on the 2,208
+**Validation exercise.** Fit the updated `Preprocessor` and tune Ridge over its penalty grid on the
+11,539 training hours only, adding (a), (b), and (c) one at a time. Evaluate each variant on the 2,208
 validation hours against the current frozen Ridge validation MAE (50.2284) and compare validation
 per-hour signed residuals at 07:00–09:00 and 16:00–19:00. Keep a feature only if it lowers validation
 MAE and reduces peak-hour residual bias without violating any time-availability check.
 
 ### Mode 2: Poisson mean blow-up and severe under-coverage from overdispersion
 
-**Observed failure.** Poisson regression finishes worse than the seasonal baseline in test RMSE
-(174.7027 vs. 162.5811), producing 207 test forecasts above $\mu = 1{,}000$ (up to 2,531.50;
-Section 3.1). Its test discrete negative log-probability is 25.7143 nats/hour, and its 80%/95%
-intervals cover only 23.46% / 34.77% of test hours because actual counts are heavily overdispersed
-relative to $\text{Var} = \mu$ (Pearson dispersion 37.66 on validation and 42.40 on test; Section 3.2).
+**Observed failure.** On the test audit (Sections 3.1–3.2), Poisson regression finishes worse than the
+seasonal baseline in RMSE (174.7027 vs. 162.5811), producing 207 test forecasts above $\mu = 1{,}000$
+(up to 2,531.50; `python scripts/report_diagnostics.py`). Its test discrete negative log-probability is
+25.7143 nats/hour, and its 80%/95% intervals cover only 23.46% / 34.77% of test hours. The same issue
+appears on **validation**: validation MAE is 83.9607 (vs. 50.2284 for Ridge) and Pearson dispersion is
+37.66 (42.40 on test; `python scripts/report_diagnostics.py`). This under-coverage is consistent with
+strong overdispersion relative to $\text{Var} = \mu$; a misspecified log-link mean likely contributes
+as well (*hypothesis*).
 
 **Proposed change.** Test two changes separately and together: (a) replace raw linear count lags in the
 log-link design matrix with $\log(1 + \text{count})$ before training-only standardisation, so
@@ -144,19 +156,22 @@ $\text{Var} = \mu + \mu^2 / \kappa$), estimating dispersion $\kappa$ from traini
 helper), `metrics.py` (Negative Binomial negative log-PMF), `train_evaluate.py` (`candidate_grid`,
 `run_pipeline`), and `checks/test_models.py` / `checks/test_numerical.py`.
 
-**Validation test.** Fit on the 11,539 training hours and compare on the 2,208 validation hours against
-current Poisson (validation MAE 83.9607) across four validation metrics together: validation MAE,
-validation discrete NLL, maximum validation $\mu$ (checking that extreme over-predictions disappear),
-and validation 80%/95% coverage alongside mean interval width.
+**Validation exercise.** Fit on the 11,539 training hours and compare on the 2,208 validation hours
+against current Poisson (validation MAE 83.9607) across four validation metrics together: validation
+MAE, validation discrete NLL, maximum validation $\mu$ (checking that extreme over-predictions
+disappear), and validation 80%/95% coverage alongside mean interval width.
 
 ### Mode 3: Homoscedastic Bayesian noise causing overnight over-coverage and rush-hour under-coverage
 
-**Observed failure.** Bayesian linear regression assumes one scalar noise variance
-($\sigma^2 = 2{,}349.13$, estimated on training residuals), which accounts for over 97% of total
-predictive variance on every test hour. Mean 80% interval width therefore stays nearly flat between
-124.54 and 124.67 rentals all day: intervals cover 96.71%–100.00% of overnight hours (00:00–05:00)
-with 878 negative lower endpoints, yet cover only 13.25% at 09:00 and 17.76% at 17:00, while raw
-residual variance grows to 2.255× training on validation and 2.293× on test (Section 3.2).
+**Observed failure.** Identified on the test interval audit (Section 3.2), Bayesian linear regression
+uses one scalar training noise variance ($\sigma^2 = 2{,}349.13$), which accounts for more than 97% of
+total predictive variance on every test hour (`max_coef_share = 2.64%`, `python scripts/report_diagnostics.py`).
+Mean 80% interval width therefore stays nearly flat between 124.54 and 124.67 rentals all day: test
+intervals cover 96.71%–100.00% of overnight hours (00:00–05:00) with 878 negative lower endpoints, yet
+cover only 13.25% at 09:00 and 17.76% at 17:00. The mismatch is already present on **validation**:
+Bayesian unclipped raw-residual variance (`ddof = 0`, `python scripts/report_diagnostics.py`) is
+5,297.01 (2.255× training $\sigma^2$) on validation (5,387.59, or 2.293× training, on test), and
+validation 80%/95% coverage is 71.2% / 83.7% (`ai_log.md` Entry 8).
 
 **Proposed change.** Estimate a heteroscedastic observation-noise variance $\sigma^2(h, \text{workingday})$
 from training residuals grouped by `(hour, workingday)` (falling back to overall training residual
@@ -171,7 +186,7 @@ variances, recorded in `artifacts/config.json`), `models.py` (`bayesian_posterio
 `checks/test_pipeline.py` (checking training-only estimation, symmetric PSD posterior covariance, and
 non-negative predictive variance).
 
-**Validation test.** Fit on training only and evaluate on the 2,208 validation hours against the
+**Validation exercise.** Fit on training only and evaluate on the 2,208 validation hours against the
 current Bayesian model (validation MAE 50.2302): verify that validation MAE does not degrade, check
 whether per-hour validation 80%/95% coverage moves closer to nominal at both overnight (00:00–05:00)
 and peak hours (07:00–09:00, 17:00), and track both mean interval width and the count of negative
@@ -196,15 +211,17 @@ Four core assumptions govern this system, and each limits how the forecasts shou
    commute peaks (Section 3.2).
 3. **Poisson variance-equals-mean and fixed-$\mu$ intervals (PDF pp. 10, 14, 17).** The Poisson model
    forces $\text{Var}(Y \mid x) = \mu(x)$ and treats the fitted mean $\mu$ as known without parameter
-   uncertainty when computing quantiles and negative log-probability. Because actual hourly counts are
-   strongly overdispersed (Pearson dispersion 37.66 on validation and 42.40 on test), this assumption
-   is violated and produces intervals that cover only 23.46% / 34.77% of test hours.
+   uncertainty when computing quantiles and negative log-probability. Actual hourly counts show strong
+   overdispersion (Pearson dispersion 37.66 on validation and 42.40 on test,
+   `python scripts/report_diagnostics.py`), which is consistent with the 23.46% / 34.77% test coverage;
+   a misspecified log-link mean likely contributes as well (*hypothesis*).
 4. **Fixed training-only parameters under shifting demand (PDF pp. 5, 20).** All learned parameters —
    imputation medians, scaling means and standard deviations, regression weights, and Bayesian
    $\sigma^2$ — remain frozen from `2011-01-01` – `2012-04-30`, and `yr` is excluded. Lagged counts
    allow point predictions to follow higher 2012 demand without retraining, but fixed training error
-   variance ($\sigma^2 = 2{,}349.13$ vs. test residual variance `5,387.59`) and log-link weights do
-   not rescale automatically when demand grows.
+   variance ($\sigma^2 = 2{,}349.13$ vs. Bayesian unclipped test residual variance `5,387.59`,
+   `ddof = 0`, `python scripts/report_diagnostics.py`) and log-link weights do not rescale
+   automatically when demand grows.
 
 ## 4.4 Executed correctness checks
 
@@ -251,11 +268,15 @@ reproduction run, and a manual browser verification (`docs/checks_record.md`).
   distance `0.20` on the PDF p. 20 example (`test_total_variation_pdf_example`).
 - **Poisson and Bayesian uncertainty (`checks/test_numerical.py`, `checks/test_bayesian.py`,
   `checks/test_models.py`):** Poisson intervals are verified against `scipy.stats.poisson.ppf`
-  (`test_poisson_interval_matches_scipy`). The Bayesian posterior and predictive helper matches the
-  PDF p. 12 worked example (mean `4`, coefficient variance `2`, noise variance `1`, total variance `3`),
-  checks posterior covariance symmetry and non-negative predictive variance, uses linear solves rather
-  than explicit matrix inversion, and retains negative Gaussian endpoints without truncation
-  (`test_bayesian_posterior_and_predictive`, `checks/test_bayesian.py`).
+  (`checks/test_numerical.py::test_poisson_interval_matches_scipy`). For the Bayesian model,
+  `checks/test_numerical.py::test_bayesian_posterior_and_predictive` verifies the PDF p. 12 worked
+  example (mean `4`, coefficient variance `2`, noise variance `1`, total variance `3`) and non-negative
+  predictive variance; `checks/test_bayesian.py::test_posterior_solves_the_normal_equations` checks
+  posterior covariance symmetry; and
+  `checks/test_bayesian.py::test_gaussian_interval_z_values_and_negative_bounds_kept` verifies that
+  negative Gaussian endpoints are kept without truncation. In code (not asserted by a unit test),
+  `models.bayesian_posterior` solves the normal equations via `np.linalg.solve` rather than forming an
+  explicit matrix inverse.
 
 ### Dashboard, clean-environment reproduction, and manual check
 
