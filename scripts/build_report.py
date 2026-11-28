@@ -68,7 +68,9 @@ tr { break-inside: avoid; }
 code { font: 8.8pt Consolas, "Courier New", monospace; background: #f3f3f3; padding: 0 2px; word-break: break-word; }
 pre code { display: block; padding: 6pt; white-space: pre-wrap; }
 img { max-width: 100%; max-height: 105mm; display: block; margin: 6pt auto; }
-p:has(> img) { break-inside: avoid; }
+p:has(> img) { break-inside: avoid; break-after: avoid; }
+p:has(> img) + p { break-before: avoid; }     /* keep a figure and its caption on one page */
+td:first-child code { white-space: nowrap; }  /* file and feature names in a first column stay whole */
 .math-display { display: block; margin: 6pt 0; text-align: center; }
 .title-page { break-after: page; padding-top: 70mm; text-align: center; }
 .title-page h1 { border: none; font-size: 26pt; break-before: avoid; }
