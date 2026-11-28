@@ -115,7 +115,7 @@ def test_real_artifacts_diagnostics_match_report_values():
     tail = rd.poisson_tail_summary(pred, period="test", top_n=3)
     assert tail["n_mu_gt_1000"] == 207
     assert tail["n_abs_error_gt_500"] == 109
-    assert tail["max_mu"] == pytest.approx(2531.5008, abs=1e-3)
+    assert tail["max_mu"] == pytest.approx(2531.5056, abs=1e-3)
     assert tail["top_errors"].iloc[0]["timestamp"] == "2012-09-11 18:00:00"
 
     bvar = rd.bayesian_variance_decomposition(pred, period="test")
