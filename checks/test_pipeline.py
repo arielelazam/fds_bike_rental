@@ -478,15 +478,59 @@ def test_frozen_config_references_every_saved_model_file(run):
 
 def test_readable_model_files_reproduce_predictions_csv(run, hourly):
     """The CSV/JSON companions alone give the saved forecasts: b + x'w (Ridge, Lasso), exp(b + x'w)
-    (Poisson), phi'm and phi'S phi (Bayesian), the lookup mean (baseline)."""
-    out, mdir = run["out"], run["out"] / "models"
+    (Poisson), phi'm and phi'S phi (Bayesian), the lookup mean (baseline). Synthetic data, stand-in models."""
+    assert_readable_files_reproduce_predictions(run["out"], hourly)
+
+
+def design_from_preprocessing_json(raw: pd.DataFrame, doc: dict) -> np.ndarray:
+    """The transformed inputs rebuilt from preprocessing.json alone: one-hot calendar columns, the 0/1 fields,
+    each history value imputed with its training median and scaled with the training mean and std, then the
+    missing flags, in the order of doc["feature_names"]."""
+    columns = {}
+    for field, values in doc["categories"].items():
+        for value in values:
+            label = f"{value:02d}" if field in ("hour", "month") else str(value)   # hour=08, month=08, weekday=3
+            columns[f"{field}={label}"] = (raw[field].to_numpy() == value).astype(float)
+    for field in ("holiday", "workingday"):
+        columns[field] = raw[field].to_numpy(dtype=float)
+    for name, median in doc["medians"].items():
+        missing = raw[f"{name}__missing"].to_numpy(dtype=bool)
+        value = np.where(missing, median, raw[name].to_numpy(dtype=float))
+        columns[name] = (value - doc["means"][name]) / doc["stds"][name]
+        columns[f"{name}__missing"] = missing.astype(float)
+    return np.column_stack([columns[name] for name in doc["feature_names"]])
+
+
+@pytest.mark.skipif(not (ROOT / CONFIG["data_path"]).is_file(), reason="needs the real hour.csv")
+def test_readable_files_in_artifacts_reproduce_the_committed_predictions():
+    """The same check on the committed artifacts/ and the real data (PDF p.22: saved models and learned
+    preprocessing). The inputs are also rebuilt from preprocessing.json without the joblib preprocessor."""
+    from data import assign_period as real_assign_period
+    from data import load_hourly
+    from features import build_raw_features as real_build_raw_features
+
+    real = load_hourly(ROOT / CONFIG["data_path"])
+    out = ROOT / "artifacts"
+    assert_readable_files_reproduce_predictions(out, real, real_build_raw_features, real_assign_period)
+
+    doc = json.loads((out / "models" / "preprocessing.json").read_text(encoding="utf-8"))
+    raw = real_build_raw_features(real, real.index)
+    X_joblib, names = joblib.load(out / "models" / "preprocessor.joblib").transform(raw)
+    assert names == doc["feature_names"]
+    np.testing.assert_allclose(design_from_preprocessing_json(raw, doc), X_joblib, rtol=0, atol=1e-12)
+
+
+def assert_readable_files_reproduce_predictions(out: Path, hourly: pd.DataFrame,
+                                                build_raw=build_raw_features, period_of=assign_period) -> None:
+    """build_raw and period_of default to this file's stand-ins; the real-data check passes the real ones."""
+    mdir = out / "models"
     prep = joblib.load(mdir / "preprocessor.joblib")
     doc = json.loads((mdir / "preprocessing.json").read_text(encoding="utf-8"))
     assert doc["feature_names"] == json.loads((mdir / "manifest.json").read_text(encoding="utf-8"))["feature_names"]
     assert doc["medians"] == prep.medians_ and doc["means"] == prep.means_ and doc["stds"] == prep.stds_
 
-    raw = build_raw_features(hourly, hourly.index)
-    scored = np.isin(assign_period(hourly.index, CONFIG["periods"]), ["validation", "test"])
+    raw = build_raw(hourly, hourly.index)
+    scored = np.isin(period_of(hourly.index, CONFIG["periods"]), ["validation", "test"])
     X, _ = prep.transform(raw)
     X, cal = X[scored], raw.loc[scored, ["hour", "workingday"]]
     pred = pd.read_csv(out / "predictions.csv", float_precision="round_trip")
