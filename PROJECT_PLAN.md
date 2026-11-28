@@ -279,7 +279,4 @@ lower80, upper80, lower95, upper95, var_noise, var_coef, var_total
 **סגור:** רשומת Implementation השנייה ב-`ai_log.md` (רשומה 4, דורון), ה-reviews בדיעבד ל-#73–#80 (בקשות השינוי של אור על #77 ו-#78 מטופלות ב-#99–#102), אישור המרצה
 לניסוח הדוח בעזרת AI (התקבל), ומדד הפיזור של Poisson (משוחזר ב-`scripts/report_diagnostics.py`).
 
- נעיצת `pyparsing` ב-`requirements.txt` (matplotlib 3.9.2 מעלה איתו אזהרה), ושמירת מדד הפיזור של Poisson
-  בצינור (מחזק את סעיף 3.2).
-
 </div>
