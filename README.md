@@ -55,7 +55,9 @@ streamlit run app.py
 ```
 
 - `train_evaluate.py` writes every result to `artifacts/`. It took **7.6 s** in the clean-environment run.
-  The rerun reproduces the committed files: only the measured `train_seconds` changes.
+  On the same machine the rerun reproduces the committed files exactly, except the measured `train_seconds`; on
+  another machine the last floating-point digits may differ (compare with `git diff --ignore-cr-at-eol`; see
+  [docs/checks_record.md](docs/checks_record.md)).
 - `pytest checks` should end with **0 failed and 0 skipped**. It takes about 4 minutes; the number of checks and
   the latest recorded run are in [docs/checks_record.md](docs/checks_record.md).
 - On its first run, Streamlit asks for an email address. Press Enter to skip. The app opens at
