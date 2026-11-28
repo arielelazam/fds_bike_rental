@@ -33,7 +33,7 @@ CHAPTERS = (
 )
 TITLE = "Bike-Rental Forecast Dashboard"
 SUBTITLE = "Foundations of Data Science, final project, option B: technical report"
-AUTHORS = "Ariel Elazam, Doron Klein, Or"   # TODO(team): Or's surname, and student IDs if the course asks for them
+AUTHORS = "Ariel Elazam, Doron Klein, Or Matsliah"
 REPOSITORY = "https://github.com/arielelazam/fds_bike_rental"
 
 KATEX = "https://cdn.jsdelivr.net/npm/katex@0.16.11/dist"
