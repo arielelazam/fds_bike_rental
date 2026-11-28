@@ -63,7 +63,10 @@ with five statistical models, plus a written report, a screen recording and `ai_
 | `checks/` | pytest checks | a new behaviour gets its check **in the same PR** |
 
 - `artifacts/` is committed. Regenerate it only in a separate PR named `artifacts: regenerate`, never from a feature
-  branch. A run takes about 8 s and is byte-for-byte reproducible, except `train_seconds`.
+  branch. A run takes about 8 s. On one machine it is reproducible byte for byte, except `train_seconds` (compare
+  with `git diff --ignore-cr-at-eol`, since Windows writes CRLF). On another machine the last floating-point digits
+  may differ (at most 1e-11 for the linear models in Or's check). Poisson had differed by up to 0.03 until it moved
+  to an exact solver; see `docs/checks_record.md`.
 - If you change an output file or column, update `docs/outputs.md` and `scripts/make_dummy_artifacts.py` in the same PR.
 - Screens can be built against placeholder data: `python scripts/make_dummy_artifacts.py`, then
   `FDS_ARTIFACTS_DIR=artifacts_dummy streamlit run app.py`. The real data is in `artifacts/`.

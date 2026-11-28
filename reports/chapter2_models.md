@@ -58,7 +58,9 @@ should not be interpreted as causal effects.
 ### Poisson count forecast (`models.PoissonModel`)
 
 To model non-negative integer counts with a count distribution, Poisson regression fits a log-linear
-mean with an L2 penalty (`sklearn.linear_model.PoissonRegressor(alpha=..., max_iter=10_000)`):
+mean with an L2 penalty (`sklearn.linear_model.PoissonRegressor(alpha=..., solver="newton-cholesky", tol=1e-10, max_iter=10_000)`;
+with $\alpha > 0$ the objective is strictly convex, and this solver reaches its single minimiser, so the
+fit does not depend on the machine's floating-point summation order):
 
 $$\mu(x) = \exp(b + x^\top w) > 0, \qquad \Pr[Y = k \mid x] = \frac{\exp(-\mu)\,\mu^k}{k!}, \quad k = 0, 1, 2, \dots$$
 
@@ -143,7 +145,7 @@ then smaller $\sigma^2$).
 | Seasonal baseline | 1 | `—` | 123.8847 | 5 | 115.8183 |
 | **Ridge regression (default ★)** | 5 | `alpha=0.01` | **50.2284** | **1** | **48.9555** |
 | Lasso regression | 7 | `alpha=0.001` | 50.2313 | 3 | 48.9612 |
-| Poisson count forecast | 5 | `alpha=1e-05` | 83.9607 | 4 | 86.6299 |
+| Poisson count forecast | 5 | `alpha=1e-05` | 83.9609 | 4 | 86.6303 |
 | Bayesian linear regression | 5 | `alpha=0.0001, sigma2=2349.1329` | 50.2302 | 2 | 48.9569 |
 
 *Table 2.5 — Selected configuration per model family and validation MAE (2012-05-01 – 2012-07-31),

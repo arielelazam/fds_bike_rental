@@ -55,6 +55,38 @@ they happened. Tasks: 6.4 (clean-environment run) and 6.5 (this record, includin
 
 ---
 
+## Cross-machine reproducibility of the pipeline (2026-11-26 to 2026-11-28)
+
+The 6.4 run above used Ariel's computer, so it showed reproducibility on one machine only.
+
+- **Finding (Or, retroactive review of #78, 2026-11-26):** Or ran `train_evaluate.py` twice on his machine (Python
+  3.13.17, the pinned package versions), with `output_dir` pointing at a temporary folder. His two runs were
+  identical to each other. Against the committed `artifacts/`, the largest `raw_mean` difference was 7e-12 for Ridge,
+  2e-13 for Lasso, 8e-12 for Bayesian and 0 for the baseline, but **0.0295 for Poisson**: 35 of the 5,840 Poisson
+  rows had an interval endpoint one count away, and Poisson test MAE was 86.63015 against 86.62985. Selections and
+  the default model were unchanged. He suggested the solver tolerance as the likely cause, not yet tested.
+- **Cause, tested (Ariel, 2026-11-28):** refitting the selected Poisson model (α = 1e-05) on the real training rows in
+  three shuffled orders, which changes the floating-point summation order as another machine does, moved validation μ
+  by up to 0.025 with the default `PoissonRegressor` solver (lbfgs, `tol=1e-4`), and by 0.0027 with lbfgs at
+  `tol=1e-10`. With `solver="newton-cholesky"` the same test moved μ by 3.0e-12, at `tol` 1e-8, 1e-10 and 1e-12
+  alike (7–8 iterations, no warning). With α > 0 the objective is strictly convex, so it has one minimiser, and
+  lbfgs had stopped short of it.
+- **Fix:** `models.PoissonModel` uses `solver="newton-cholesky"`, `tol=1e-10`. The check
+  `checks/test_models.py::test_poisson_fit_does_not_depend_on_the_row_order_on_the_real_data` fits the real training
+  rows forward and reversed and requires a validation μ difference below 1e-8. It fails with the old solver and
+  passes with the new one.
+- **Effect on the saved results** (`artifacts/` regenerated): only Poisson changed. Largest `raw_mean` change 0.024,
+  34 interval endpoints moved by one count, validation MAE at α = 1e-05 83.960695 → 83.960854, test MAE
+  86.629850 → 86.630251. α = 1e-05 is still selected, Ridge is still the default, and no coverage value changed.
+  Four pipeline runs after the fix (one into a temporary folder, three into `artifacts/`) gave identical files
+  apart from `train_seconds` (compared ignoring CR).
+- **Not yet done:** a rerun on a second machine after the fix. Until then, cross-machine agreement for Poisson rests
+  on the row-order test above, not on a second machine.
+- **How to compare:** files written on Windows have CRLF line endings, so compare with `git diff --ignore-cr-at-eol`
+  or `diff --strip-trailing-cr` (finding 2 of the same review).
+
+---
+
 ## 6.5 Manual app check (PDF p.23 §4) (2026-11-26)
 
 - **Who:** Ariel and Doron at the browser. The assistant compared what they saw with the saved files.
