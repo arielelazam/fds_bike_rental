@@ -274,7 +274,7 @@ lower80, upper80, lower95, upper95, var_noise, var_coef, var_total
 - הסרטון (7.6) לפי [docs/recording_script.md](docs/recording_script.md), אחרי המיזוג.
 - בסוף: בנייה סופית של `report.pdf` ו-commit שלו, קישור לסרטון ב-README, הרצה נקייה אחרונה, תג `v1.0`
   והרשאות לבודקים (7.8).
-- רשות: נעיצת `pyparsing` ב-`requirements.txt` (matplotlib 3.9.2 מעלה איתו אזהרה).
+- `constraints.txt` (#108): כל 55 החבילות שההתקנה מביאה נעוצות, לא רק 9 הישירות (במקום נעיצת `pyparsing` בלבד). התקנה ב-venv חדש שחזרה את כל `artifacts/`.
 
 **סגור:** רשומת Implementation השנייה ב-`ai_log.md` (רשומה 4, דורון), ה-reviews בדיעבד ל-#73–#80 (בקשות השינוי של אור על #77 ו-#78 מטופלות ב-#99–#102), אישור המרצה
 לניסוח הדוח בעזרת AI (התקבל), ומדד הפיזור של Poisson (משוחזר ב-`scripts/report_diagnostics.py`).
