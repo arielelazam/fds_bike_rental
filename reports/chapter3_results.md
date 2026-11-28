@@ -78,8 +78,8 @@ For Poisson regression, `RMSE / MAE` rises to 2.017, which flips its comparison 
 (lower MAE, higher RMSE). In `artifacts/predictions.csv`, Poisson produces 207 test hours with
 predicted mean $\mu > 1{,}000$ and 109 test hours with $|\text{actual} - \mu| > 500$. Its three
 largest test misses are all evening rush-hour over-predictions at 18:00: `2012-09-11 18:00`
-($\mu = 2{,}531.50$ vs. actual `877`, error $-1{,}654.50$), `2012-10-24 18:00` ($\mu = 2{,}342.19$ vs.
-actual `858`, error $-1{,}484.19$), and `2012-09-20 18:00` ($\mu = 2{,}328.53$ vs. actual `900`, error
+($\mu = 2{,}531.51$ vs. actual `877`, error $-1{,}654.51$), `2012-10-24 18:00` ($\mu = 2{,}342.21$ vs.
+actual `858`, error $-1{,}484.21$), and `2012-09-20 18:00` ($\mu = 2{,}328.53$ vs. actual `900`, error
 $-1{,}428.53$).
 
 *Hypothesis:* Because standardised lagged counts enter linearly inside the log link
