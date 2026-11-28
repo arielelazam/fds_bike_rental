@@ -16,12 +16,13 @@ system during one hour. A forecast for 08:00 estimates the rentals between 08:00
 
 The dashboard replays historical forecasts. The analyst picks a recorded hour from the final test period
 (1 August to 31 December 2012, 3,632 recorded hours) and a model, and receives the forecast that could have been
-issued at the start of that hour. Only then can the recorded count be revealed. A forecast may use two kinds of
-information: calendar facts about the target hour, and observations from hours that had already ended. Following
-the assignment's assumption, each completed hour's count and weather become available as soon as the hour ends, so
-at 08:00 the 07:00 row is known and the 08:00 row is not. `casual` and `registered` add up to `cnt`, and `instant` is
-a row number, so all three are removed when the file is loaded and never reach a model (`config.json →
-excluded_columns`).
+issued at the start of that hour. Only then can the recorded count be revealed.
+
+A forecast may use two kinds of information: calendar facts about the target hour, and observations from hours that
+had already ended. Following the assignment, each completed hour's count and weather become available as soon as the
+hour ends. At 08:00, therefore, the 07:00 row is known and the 08:00 row is not. `casual` and `registered` add up to
+`cnt`, and `instant` is a row number, so all three are removed when the file is loaded and never reach a model
+(`config.json → excluded_columns`).
 
 The work is split in two, as the assignment requires (PDF p.2). An offline script builds the inputs, fits the five
 models on training hours (2011-01-01 to 2012-04-30), chooses their settings and the default model on validation
@@ -32,14 +33,14 @@ those files. It never refits a model and never chooses a setting.
 
 | Screen | What the analyst can do | Where the numbers come from |
 | --- | --- | --- |
-| Data overview | Browse source rows and field definitions. Pick a date range and see observed and missing hours (with the gaps listed), the hourly series with breaks at missing hours, and mean rentals by hour and working-day status with group sizes. See and download the data audit by period. Compare the training and validation count distributions on shared bins, with their total variation distance. | `hour.csv` for the date-range views; `data_audit.csv` and `count_distribution.csv` for the fixed panels |
-| Forecast one hour | Choose a recorded test hour and one of the five models and press **Forecast**: the point forecast, the model's setting, the 80% and 95% intervals where the model has them, and for the Bayesian model its three variance components. An **Inputs used** table lists every input with its value and source time. **Reveal actual count** then shows the recorded count and the error. Changing the hour or the model clears both. | The saved preprocessing and model, applied to inputs built at runtime; the recorded count from `predictions.csv`, read only on Reveal |
-| Compare models | The validation selection next to the full-test scores (MAE, RMSE, hours, training time), with the default model marked; the Poisson probability score; recorded against forecast counts for a chosen model and date range; downloads of the score table and of the displayed rows. | `validation_results.csv`, `metrics.csv`, `predictions.csv` |
-| Inspect model behaviour | Five tabs: interval coverage by hour and by working-day status; the Lasso penalty experiment with the coefficients at each penalty; the calendar-only against full-input Ridge experiment; the default model's ten largest test errors with their inputs; its residuals by hour. | `metrics_coverage.csv`, `validation_results.csv`, `lasso_path.csv`, `predictions.csv`, `inputs.csv`, `metrics_residuals_by_hour.csv` |
+| Data overview | Browse source rows and field definitions. For a chosen date range: observed and missing hours, the hourly series with gaps, and mean rentals by hour and working-day status. The data audit by period, with a download. Training and validation count distributions on shared bins, with their total variation distance. | `hour.csv` for the date-range views; `data_audit.csv`, `count_distribution.csv` |
+| Forecast one hour | Choose a recorded test hour and a model, press **Forecast**, and see the point forecast, the setting, the 80% and 95% intervals where the model has them, and the Bayesian variance parts. **Inputs used** lists each input with its value and source time. **Reveal actual count** shows the recorded count and the error. Changing the hour or model clears both. | The saved preprocessing and model, applied to inputs built at runtime; the recorded count from `predictions.csv`, read only on Reveal |
+| Compare models | Validation selection next to the full-test scores, with the default marked; the Poisson probability score; recorded against forecast counts for a chosen model and date range; downloads of the scores and of the displayed rows. | `validation_results.csv`, `metrics.csv`, `predictions.csv` |
+| Inspect model behaviour | Five tabs: interval coverage by hour and working-day status; the Lasso penalty experiment; the calendar-only against full-input Ridge experiment; the default model's ten largest test errors with their inputs; its residuals by hour. | `metrics_coverage.csv`, `validation_results.csv`, `lasso_path.csv`, `predictions.csv`, `inputs.csv`, `metrics_residuals_by_hour.csv` |
 
 Result tables and plots name their period and date range. A missing hour is shown as a gap, never as zero, and cannot
 be selected for a forecast. A model without a predictive distribution (baseline, Ridge, Lasso) shows its intervals
-as *Unavailable*, and a missing or unreadable file produces a message in its own section instead of a number.
+as *Unavailable*. A missing or unreadable file produces a message in its own section instead of a number.
 
 ## 1.3 Code organisation and module interfaces
 
@@ -66,8 +67,7 @@ The offline run proceeds in a fixed order, and each step protects one rule:
 8. Replay validation and test with the reloaded copies, attaching each recorded count only after its forecast
    exists, and write the result files.
 
-The result files and every column, with its unit and the meaning of an empty field, are documented in
-`docs/outputs.md`.
+`docs/outputs.md` documents every result file and column, with units and the meaning of an empty field.
 
 ## 1.4 How input construction keeps the outcome out
 
@@ -78,20 +78,21 @@ The rule (PDF p.2, p.22) is that a forecast for hour *t* may read only the calen
    (`features.build_raw_features`), never the previous row of the file. The file is missing 165 hours, so the row
    above a target is not always one hour earlier. When the looked-up hour is missing, the value is flagged as
    missing and replaced with the training median. It is never taken from another hour.
-2. **The dashboard passes only what was known at issue time.** `app.known_at_issue_time(hourly, t)` cuts the data
-   to the completed hours from *t* − 168 h to *t* − 1 h, plus one row for *t* that carries only its `holiday` and
-   `workingday` fields. The target hour's count and weather are not in the frame the input builder receives. For
-   2012-08-01 08:00 the frame has 169 rows (2012-07-25 08:00 to 2012-08-01 08:00), and the last row holds only
-   `holiday` and `workingday`.
+2. **The dashboard passes only what was known at issue time.** `app.known_at_issue_time(hourly, t)` keeps the
+   completed hours from *t* − 168 h to *t* − 1 h, plus one row for *t* with only its `holiday` and `workingday`
+   fields. The target hour's count and weather never reach the input builder. For 2012-08-01 08:00 the frame has 169
+   rows, and the last one holds only those two fields.
 3. **The outcome is attached afterwards.** In the offline replay each forecast is computed from the inputs first,
-   and the recorded count is joined to it only to score it. In the dashboard the count is read by a separate
-   function, `recorded_count`, only when the analyst presses Reveal.
+   and the recorded count is joined to it only to score it. In the dashboard a separate function, `recorded_count`,
+   reads the count only when the analyst presses Reveal.
 
-The checks that establish this (`checks/test_leakage_and_missing.py`, `checks/test_runtime_forecast.py`) change the
-target hour's count and weather, and every later hour, and require the inputs and the forecast to stay the same;
-change an eligible earlier hour and require the matching input to change; remove the previous hour and require a
-missing flag rather than the value from two hours earlier; and change test-period values and require every frozen
-parameter and choice to stay the same.
+The checks in `checks/test_leakage_and_missing.py` and `checks/test_runtime_forecast.py` establish this. They:
+
+- change the target hour's count and weather, and every later hour, and require the inputs and the forecast to stay
+  the same;
+- change an eligible earlier hour and require the matching input to change;
+- remove the previous hour and require a missing flag, not the value from two hours earlier;
+- change test-period values and require every frozen parameter and choice to stay the same.
 
 ## 1.5 Two design choices
 
@@ -114,9 +115,9 @@ files and the predictions would be assumed rather than established.
 after the results have already been written and possibly quoted.
 
 **Evidence.** `checks/test_pipeline.py::test_pipeline_stops_when_a_reloaded_model_differs` gives the pipeline a Ridge
-model that loses part of its state when pickled and requires the run to stop before `predictions.csv` exists.
-`checks/test_runtime_forecast.py` recomputes the forecast the dashboard way, from the saved files, for every test hour
-and every model (5 × 3,632) and requires agreement with `predictions.csv` within the tolerance.
+model that loses part of its state when pickled, and requires the run to stop before `predictions.csv` exists. In
+addition, `checks/test_runtime_forecast.py` recomputes the forecast the dashboard way, from the saved files, for every
+test hour and every model (5 × 3,632), and requires agreement with `predictions.csv` within the tolerance.
 
 ### Choice 2: the dashboard displays saved results and computes no score
 
@@ -135,19 +136,19 @@ contains.
 
 **Evidence.** The checks compare the displayed tables with the files value for value, and the downloaded CSV with the
 displayed rows (`checks/test_compare_models.py`, `checks/test_inspect_screen.py`). Writing this check exposed a real
-defect: pandas' default CSV float parser can return a value one unit in the last place away from the text in the
+defect. pandas' default CSV float parser can return a value one unit in the last place away from the text in the
 file (for example `243.59862520297636` for `243.5986252029764`), so a displayed number was not exactly the saved one.
 All CSV reads now use `float_precision="round_trip"` (`ai_log.md`, entry 6).
 
 ## 1.6 Walkthrough of one replay: 2012-08-01 08:00
 
-This is the hour used as the example in the assignment (PDF p.15). The steps below are what the analyst sees on
+This is the hour the assignment uses as its example (PDF p.15). The steps below are what the analyst sees on
 *Forecast one hour*.
 
 **1. Selection.** Hour 2012-08-01 08:00, model Ridge regression (the default, α = 0.01), then **Forecast**.
 
 **2. Inputs.** The calendar inputs are known in advance: hour 8, weekday 3 (Wednesday, with the dataset's Sunday = 0
-convention), month 8, holiday 0, workingday 1. The history inputs are each looked up by exact timestamp:
+convention), month 8, holiday 0, workingday 1. Each history input is looked up by exact timestamp:
 
 | Input | Value | Source hour(s) |
 | --- | --- | --- |
@@ -163,32 +164,31 @@ None of these inputs is missing, so no training median is used and all seven mis
 and the 08:00 weather are not read. The saved preprocessing then encodes the calendar fields and scales the history
 values with the training means and standard deviations, giving the 59-column input vector.
 
-**3. Forecast.** The saved Ridge model returns **664.377497** rentals. Ridge has no predictive distribution, so its
+**3. Forecast.** The saved Ridge model returns **664.38** rentals. Ridge has no predictive distribution, so its
 intervals show *Unavailable*. Under the forecast, the screen states that it "Agrees with the saved forecast in
 `predictions.csv` (|difference| = 0.0e+00, tolerance 1e-06)".
 
 **4. Reveal.** **Reveal actual count** shows the recorded count, **681**. The signed error (actual − forecast) is
-**+16.622503** and the absolute error **16.622503**: Ridge under-forecast this hour by about 17 rentals.
+**+16.62**: Ridge under-forecast this hour by about 17 rentals.
 
-**5. The same hour with the other models.** Switching the model clears the forecast and the revealed count. The five
-saved models give (`predictions.csv`; each recomputed at runtime with an absolute difference of 0.0):
+**5. The same hour with the other models.** Switching the model clears the forecast and the revealed count. Each
+forecast below was also recomputed at runtime and equals the saved one (`predictions.csv`, which keeps the unrounded
+values):
 
 | Model | Point forecast | 80% interval | 95% interval | Signed error |
 | --- | ---: | --- | --- | ---: |
-| Seasonal baseline (mean of 08:00 on working days) | 392.003030 | Unavailable | Unavailable | +288.996970 |
-| Ridge regression (default) | 664.377497 | Unavailable | Unavailable | +16.622503 |
-| Lasso regression | 664.390741 | Unavailable | Unavailable | +16.609259 |
-| Poisson count forecast | 1018.401723 | [978, 1059] | [956, 1081] | −337.401723 |
-| Bayesian linear regression | 664.366097 | [602.04, 726.69] | [569.05, 759.68] | +16.633903 |
+| Seasonal baseline (mean of 08:00 on working days) | 392.00 | Unavailable | Unavailable | +289.00 |
+| Ridge regression (default) | 664.38 | Unavailable | Unavailable | +16.62 |
+| Lasso regression | 664.39 | Unavailable | Unavailable | +16.61 |
+| Poisson count forecast | 1018.40 | [978, 1059] | [956, 1081] | −337.40 |
+| Bayesian linear regression | 664.37 | [602.04, 726.69] | [569.05, 759.68] | +16.63 |
 
 The three linear models agree to within 0.03 rentals and miss by about 17. The baseline, which uses only the hour and
-the working-day status, misses by 289; section 3.4 measures over all validation hours how much the history inputs
-add. Poisson
-over-forecasts by 337, and 681 lies outside both of its intervals. The Bayesian intervals contain 681. Its total
-predictive variance, 2365.023883, is almost all observation noise (σ² = 2349.132948; coefficient uncertainty
-φᵀSφ = 15.890936). Section 2.6 calculates this forecast step by step, and chapter 3 shows that one hour is not
-typical of the models' coverage: over the whole test period the Bayesian 80% interval covers 72.30% of hours and the
-Poisson 80% interval 23.46%.
+the working-day status, misses by 289; section 3.4 measures how much the history inputs add over all validation
+hours. Poisson over-forecasts by 337, and 681 lies outside both of its intervals. The Bayesian intervals contain 681;
+section 2.6 calculates this forecast and its variance step by step. One hour says little about coverage in general:
+over the whole test period the Bayesian 80% interval contains 72.30% of the recorded counts and the Poisson 80%
+interval 23.46% (section 3.2).
 
 **6. After the hour.** Once 08:00 has ended, its count of 681 becomes valid history: it is the "count one hour
 earlier" for the 09:00 forecast. The fitted coefficients, the training medians and the selected settings stay
@@ -202,6 +202,6 @@ procedure for the Bayesian noise variance (entry 8).
 
 The report was written with the same assistant's help in drafting and editing the text. Its content rests on the
 team's decisions and checks: the methods and settings, the design choices, which results to report and how to read
-them. Every number was taken from the saved results, and the owner of each section reviewed, corrected and
-approved it before it was merged. `ai_log.md` entry 11 records one such correction, where an AI-drafted hypothesis
-that named outside events was removed from section 2.1.
+them. Every number was taken from the saved results. The owner of each section reviewed, corrected and approved it
+before it was merged; `ai_log.md` entry 11 records one such correction, where an AI-drafted hypothesis that named
+outside events was removed from section 2.1.
