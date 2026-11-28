@@ -106,8 +106,8 @@ def test_poisson_mean_is_exp_linear_and_intervals_use_ppf():
     model = models.PoissonModel(alpha=0.01).fit(X, y)
     fc = model.predict(X)
     np.testing.assert_allclose(fc.raw_mean, np.exp(model.intercept_ + X @ model.coef_), rtol=1e-10)
-    np.testing.assert_allclose(fc.raw_mean, PoissonRegressor(alpha=0.01, max_iter=10_000).fit(X, y).predict(X),
-                               rtol=1e-10)
+    reference = PoissonRegressor(alpha=0.01, solver="newton-cholesky", tol=1e-10, max_iter=10_000).fit(X, y)
+    np.testing.assert_allclose(fc.raw_mean, reference.predict(X), rtol=1e-10)
     np.testing.assert_array_equal(fc.point, fc.raw_mean)                    # mu itself, not rounded
     assert (fc.raw_mean > 0).all() and not np.allclose(fc.point, np.round(fc.point))
     np.testing.assert_array_equal(fc.lower80, poisson.ppf(0.10, fc.raw_mean))
@@ -121,6 +121,29 @@ def test_poisson_mean_is_exp_linear_and_intervals_use_ppf():
 def test_poisson_interval_rejects_a_level_outside_zero_one():
     with pytest.raises(ValueError):
         models.poisson_interval(np.array([5.0]), 95)
+
+
+@pytest.mark.skipif(not (ROOT / "data" / "raw" / "hour.csv").is_file(), reason="needs the real hour.csv")
+def test_poisson_fit_does_not_depend_on_the_row_order_on_the_real_data():
+    """Reproducibility across machines (PDF p.25). Another machine sums in another order; refitting the real
+    training rows in reverse order is a stand-in for that. The fit must reach the same minimiser, as Ridge
+    does: with the old lbfgs tol=1e-4 solver this moved validation mu by up to 0.025."""
+    import train_evaluate as te
+
+    tk = te.default_toolkit()
+    hourly = tk.load_hourly(ROOT / CONFIG["data_path"])
+    targets = pd.DatetimeIndex(hourly.index)
+    raw = tk.build_raw_features(hourly, targets)
+    period = np.asarray(tk.assign_period(targets, CONFIG["periods"]))
+    y = hourly.loc[targets, CONFIG["target"]].to_numpy(dtype=float)
+    is_train, is_val = period == "train", period == "validation"
+    X, _ = tk.make_preprocessor(True).fit(raw.loc[is_train]).transform(raw)
+    X_train, y_train = X[is_train], y[is_train]
+    alpha = CONFIG["hyperparameter_grids"]["poisson"]["alpha"][0]
+
+    forward = models.PoissonModel(alpha=alpha).fit(X_train, y_train).predict(X[is_val]).raw_mean
+    backward = models.PoissonModel(alpha=alpha).fit(X_train[::-1], y_train[::-1]).predict(X[is_val]).raw_mean
+    assert np.max(np.abs(forward - backward)) < 1e-8
 
 
 # ------------------------------------------------------------------ the contract the pipeline relies on
