@@ -248,7 +248,7 @@ lower80, upper80, lower95, upper95, var_noise, var_coef, var_total
 - [x] `data_audit.csv`
 - [x] `config.json` קפוא
 - [x] `artifacts/models/`: מודלים, Preprocessor, טבלת Baseline, m ו-S, נתיב Lasso, גבולות היסטוגרמה
-- [x] `checks/`: כל בדיקות §7 עוברות (214 עוברות, 0 דילוגים)
+- [x] `checks/`: כל בדיקות §7 עוברות, 0 נכשלות ו-0 מדולגות (המספר המעודכן ב-[docs/checks_record.md](docs/checks_record.md))
 - [x] `requirements.txt` נעוץ
 - [x] `README.md` עם 4 פקודות שעובדות מ-clone נקי (נבדק ב-6.4)
 - [ ] `reports/report.pdf` עם 4 פרקים: כל הפרקים מנוסחים, `scripts/build_report.py` בונה את ה-PDF. נשאר: מיזוג,
