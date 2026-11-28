@@ -15,6 +15,9 @@ Rules for every chapter:
 - Figures: run `python scripts/make_figures.py` (a few seconds; it reads only `artifacts/`). It writes the PNG files
   and an index, `reports/figures/README.md`, naming each figure's source file and app panel. The folder is
   git-ignored, so regenerate locally rather than editing or committing a figure.
+- Assembly: `python scripts/build_report.py` joins the five chapter files in order, drops the draft comments,
+  typesets the formulas with KaTeX and prints `reports/report.pdf` with headless Chrome or Edge (needs the figures
+  and a network connection for KaTeX). `--html-only` writes `reports/report.html` without printing.
 
 ## Drafting order (agreed 2026-11-26)
 
