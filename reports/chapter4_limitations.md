@@ -199,44 +199,21 @@ the uncertainty arithmetic is right. That is established by the automated checks
 `-W error::UserWarning`, 0 failed and 0 skipped), a clean-environment run, a cross-machine run and a manual
 browser check, all recorded in `docs/checks_record.md`.
 
-### Time availability, missing hours and frozen choices
+### What the checks establish
 
-- **Prediction boundary** (`checks/test_leakage_and_missing.py`, `checks/test_runtime_forecast.py`). Changing the
-  target hour's count and weather, or any later hour, changes no input and no forecast of any of the five models
-  (`test_changing_target_hour_and_future_rows_does_not_change_inputs_or_forecast`,
-  `test_changing_the_target_hour_or_later_hours_does_not_change_the_runtime_forecast`). Changing an eligible earlier
-  hour changes only its matching input (`test_changing_earlier_hour_updates_matching_history_feature`).
-- **Exact timestamps and the data audit** (`checks/test_data.py`, `checks/test_leakage_and_missing.py`).
-  `data.load_hourly` removes `instant`, `casual` and `registered` and applies the invalid-target and duplicate
-  rules. For the PDF p.4 gap (2011-01-02 06:00), the previous-hour count is flagged missing instead of taking
-  04:00's count of 3 (`test_missing_previous_hour_is_flagged_not_shifted`). A recorded zero stays zero with no
-  missing flag; counts 1 to 24 give a 24-hour mean of 12.5, and removing one hour makes the mean missing;
-  `weekday` follows the Sunday = 0 convention; and the PDF p.15 example (2012-08-01 08:00) reproduces every input
-  value and source time.
-- **Training-only fit and reload** (`checks/test_preprocessor.py`, `checks/test_pipeline.py`,
-  `checks/test_model_selection.py`, `checks/test_runtime_forecast.py`). Changing test outcomes changes no median,
-  scaling value, weight or default (`test_changing_test_outcomes_does_not_change_any_choice`); `artifacts/config.json`
-  is written before the test replay (`test_frozen_config_is_on_disk_before_test_replay`); the reloaded `.joblib`
-  objects and the readable CSV/JSON files both reproduce `artifacts/predictions.csv`; and the app's runtime
-  forecast matches it within `prediction_tolerance = 1e-6` for every test hour and model
-  (`test_runtime_forecast_equals_predictions_csv_for_every_test_hour_and_model`).
+| Property (PDF) | Established by | What the check does |
+| --- | --- | --- |
+| The target hour and later hours never reach a forecast (p.23 §1) | `test_leakage_and_missing.py::test_changing_target_hour_and_future_rows_does_not_change_inputs_or_forecast`; `test_runtime_forecast.py::test_changing_the_target_hour_or_later_hours_does_not_change_the_runtime_forecast` | changes the target hour's count and weather and every later hour: no input and no forecast of any model changes |
+| An earlier hour does reach its input (p.23 §1) | `test_changing_earlier_hour_updates_matching_history_feature` | changes one eligible earlier hour: only its matching input changes |
+| History by timestamp, not by row (p.4, p.23 §1) | `test_missing_previous_hour_is_flagged_not_shifted` and the other checks in `test_leakage_and_missing.py`, `test_data.py` | the PDF's gap at 2011-01-02 06:00 is flagged missing instead of taking 04:00's count of 3; a recorded zero stays zero; counts 1–24 give a mean of 12.5 and one removed hour makes it missing; `weekday` uses Sunday = 0; `load_hourly` drops `instant`, `casual`, `registered` and applies the cleaning rules; the PDF p.15 inputs are reproduced |
+| Training-only fit, frozen choices (p.23 §2) | `test_pipeline.py::test_changing_test_outcomes_does_not_change_any_choice`, `test_frozen_config_is_on_disk_before_test_replay`; `test_preprocessor.py`, `test_model_selection.py` | changing test outcomes changes no median, scaling value, weight or default; `config.json` is on disk before the test replay |
+| Saved models reproduce the saved forecasts (p.2, p.23 §2) | `test_runtime_forecast.py::test_runtime_forecast_equals_predictions_csv_for_every_test_hour_and_model`; `test_pipeline.py` | the app's runtime forecast equals `predictions.csv` within 1e-6 for every test hour and model; the reloaded `.joblib` objects and the readable CSV/JSON files reproduce it too |
+| MAE, RMSE, coverage, width, TV (p.23 §3) | `test_numerical.py::test_mae_rmse`, `test_interval_coverage_inclusive_bounds`; `test_metrics.py::test_coverage_keeps_negative_gaussian_bounds_and_both_ends_inclusive`, `test_total_variation_pdf_example` | the PDF p.16 example gives MAE 2.0 and RMSE √(14/3) ≈ 2.160; coverage is 2/3 with an outcome on an endpoint and negative bounds kept; TV is 0.20 on the PDF p.20 example |
+| Poisson uncertainty (p.23 §3) | `test_numerical.py::test_poisson_interval_matches_scipy`; `test_metrics.py::test_poisson_nll_equals_the_formula` | intervals equal `scipy.stats.poisson.ppf`; the log-probability equals the formula and stays finite at large counts |
+| Bayesian uncertainty (p.23 §3) | `test_numerical.py::test_bayesian_posterior_and_predictive`; `test_bayesian.py::test_posterior_solves_the_normal_equations`, `test_gaussian_interval_z_values_and_negative_bounds_kept` | the PDF p.12 example (mean 4, coefficient variance 2, noise 1, total 3) with non-negative variance; a symmetric posterior covariance; negative endpoints kept |
 
-### Numerical metrics and uncertainty
-
-- **Point scores, log-probability, coverage and TV** (`checks/test_numerical.py`, `checks/test_metrics.py`).
-  Hand-checked examples give MAE = 2.0 and RMSE = √(14/3) ≈ 2.160 (PDF p.16; `test_mae_rmse`); coverage 2/3 with
-  inclusive bounds, including an outcome equal to an endpoint and with negative Gaussian bounds kept
-  (`test_interval_coverage_inclusive_bounds`, `test_coverage_keeps_negative_gaussian_bounds_and_both_ends_inclusive`);
-  a stable Poisson log-probability (`test_poisson_nll_equals_the_formula`, finite at large counts); and a total
-  variation distance of 0.20 on the PDF p.20 example (`test_total_variation_pdf_example`).
-- **Poisson and Bayesian uncertainty** (`checks/test_numerical.py`, `checks/test_bayesian.py`,
-  `checks/test_models.py`). Poisson intervals match `scipy.stats.poisson.ppf`
-  (`test_poisson_interval_matches_scipy`). The PDF p.12 Bayesian example is reproduced (mean 4, coefficient
-  variance 2, noise variance 1, total 3) with non-negative predictive variance
-  (`test_bayesian_posterior_and_predictive`); the posterior covariance is symmetric
-  (`test_posterior_solves_the_normal_equations`); and negative Gaussian endpoints are kept
-  (`test_gaussian_interval_z_values_and_negative_bounds_kept`). `models.bayesian_posterior` solves the linear
-  systems with `np.linalg.solve` instead of forming an inverse (a property of the code, not asserted by a test).
+All files are in `checks/`. `models.bayesian_posterior` also solves the linear systems with `np.linalg.solve`
+rather than forming an inverse; that is a property of the code, not asserted by a check.
 
 ### Dashboard, reproduction and manual check
 
@@ -258,7 +235,6 @@ floating-point summation order. Refitting the training rows in shuffled orders r
 an exact Newton solver the difference fell to 3e-12, and `artifacts/` was regenerated with it; only Poisson numbers
 changed, none quoted in this report by more than 0.01, and no selection changed.
 
-The manual browser check (`docs/checks_record.md` §6.5, PDF p.23 §4) covered: replay and Reveal for
-2012-08-01 08:00 (Ridge 664.38, equal to the saved 664.377497; actual 681); switching to the Bayesian model
-([602.04, 726.69] and [569.05, 759.68]); inspecting a large error (rank 2, 2012-09-25 17:00); a CSV download equal
-to the 168 displayed rows; and a clear message for a date with missing hours (2012-10-29, 23 hours not selectable).
+The manual browser check (`docs/checks_record.md` §6.5, PDF p.23 §4) repeated the chapter 1 replay, switched to the
+Bayesian model, opened a large error (2012-09-25 17:00), downloaded the 168 displayed rows, and got a clear message
+for a date with 23 missing hours (2012-10-29).

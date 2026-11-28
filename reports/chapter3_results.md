@@ -53,10 +53,8 @@ hundreds of rentals.
 Poisson cuts test MAE by 25% against the baseline (86.63), but stays about 38 above the linear models. Its RMSE is
 worse than the baseline's (174.70 vs 162.58, +7.5%).
 
-All five models fit in under two seconds. These are single-run wall-clock times on one Windows computer and vary
-between runs: in the four runs of 2026-11-28, Lasso took 0.95–1.94 s with unchanged code (0.777 s in the run
-committed before), and Poisson 0.08–0.16 s with the Newton solver (0.260 s with the previous lbfgs solver). Only
-their order of magnitude is meaningful.
+All five models fit in under two seconds. These are single wall-clock runs on one Windows computer and vary between
+runs (Lasso took 0.95–1.94 s in four runs of unchanged code), so only their order of magnitude is meaningful.
 
 ### Why MAE and RMSE differ, especially for Poisson
 
@@ -98,18 +96,10 @@ Neither model's intervals reach their nominal coverage on test: Bayesian comes c
 does not (23%). Only Poisson and Bayesian produce predictive distributions; for the baseline, Ridge and Lasso the
 interval fields are empty in `artifacts/predictions.csv` and marked **Unavailable** in the app.
 
-### Two interval constructions
-
-The two rest on different assumptions (Sections 2.4–2.5).
-
-- **Poisson.** Y | x ~ Poisson(μ(x)) with the fitted μ held fixed. The intervals are discrete central quantiles
-  (`scipy.stats.poisson.ppf` at 0.10/0.90 and 0.025/0.975), with integer endpoints. Because the variance equals μ,
-  the width grows only like √μ, and neither overdispersion nor uncertainty in the coefficients enters.
-- **Bayesian.** A Gaussian approximation N(μ*, v*) centred on the unclipped mean μ* = φᵀm, with
-  v* = σ² + φᵀSφ. Here σ² = 2,349.13 is the noise variance estimated on training residuals (Decision 1) and φᵀSφ
-  the input-dependent coefficient variance. The intervals are μ* ± 1.28155√v* (80%) and μ* ± 1.95996√v* (95%).
-  Negative lower endpoints are kept, not truncated: on test this happens on 878 of 3,632 hours at 80% and 1,097
-  at 95%.
+Section 2.4 defines both interval types. What matters here is the variance each assumes: Poisson sets it equal to
+μ, so its width grows only like √μ and leaves out overdispersion and coefficient uncertainty; the Bayesian model
+uses v* = σ² + φᵀSφ, with σ² = 2,349.13 estimated on training residuals. Negative Bayesian lower endpoints are kept,
+not truncated: 878 of the 3,632 test hours at 80% and 1,097 at 95%.
 
 ### Poisson discrete probability score
 
@@ -121,28 +111,21 @@ recorded count very little probability, which matches the under-coverage below.
 
 ### Observed interval coverage and width
 
-Coverage counts an outcome as covered when L ≤ y ≤ U (inclusive bounds) on the saved endpoints
-(`artifacts/metrics_coverage.csv`; **Inspect model behaviour → Interval coverage**). No group is empty: 3,632 hours
-overall, 1,175 with `workingday = 0`, 2,457 with `workingday = 1`, and 148–152 per hour of day.
+An outcome counts as covered when L ≤ y ≤ U (inclusive bounds) on the saved endpoints
+(`artifacts/metrics_coverage.csv`; **Inspect model behaviour → Interval coverage**). No group is empty; each hour of
+the day has 148–152 test hours.
 
-| Model | Nominal level | Group | Hours | Observed coverage (%) | Mean width (rentals) |
-| --- | :---: | --- | ---: | ---: | ---: |
-| Poisson | 80% | All test hours | 3,632 | **23.46%** | 37.47 |
-| Poisson | 80% | `workingday = 0` (weekend/holiday) | 1,175 | 17.96% | 35.63 |
-| Poisson | 80% | `workingday = 1` (working day) | 2,457 | 26.09% | 38.34 |
-| Poisson | 95% | All test hours | 3,632 | **34.77%** | 57.27 |
-| Poisson | 95% | `workingday = 0` (weekend/holiday) | 1,175 | 26.13% | 54.42 |
-| Poisson | 95% | `workingday = 1` (working day) | 2,457 | 38.91% | 58.63 |
-| Bayesian | 80% | All test hours | 3,632 | **72.30%** | 124.58 |
-| Bayesian | 80% | `workingday = 0` (weekend/holiday) | 1,175 | 70.98% | 124.59 |
-| Bayesian | 80% | `workingday = 1` (working day) | 2,457 | 72.93% | 124.57 |
-| Bayesian | 95% | All test hours | 3,632 | **83.65%** | 190.52 |
-| Bayesian | 95% | `workingday = 0` (weekend/holiday) | 1,175 | 83.06% | 190.54 |
-| Bayesian | 95% | `workingday = 1` (working day) | 2,457 | 83.92% | 190.51 |
+| Model | Nominal level | All test hours (3,632) | Weekend/holiday (1,175) | Working day (2,457) | Mean width, all (rentals) |
+| --- | :---: | ---: | ---: | ---: | ---: |
+| Poisson | 80% | **23.46%** | 17.96% | 26.09% | 37.47 |
+| Poisson | 95% | **34.77%** | 26.13% | 38.91% | 57.27 |
+| Bayesian | 80% | **72.30%** | 70.98% | 72.93% | 124.58 |
+| Bayesian | 95% | **83.65%** | 83.06% | 83.92% | 190.52 |
 
-*Table 3.2 — Test coverage (inclusive bounds) and mean interval width, overall and by `workingday`
-(2012-08-01 – 2012-12-31). Source: `artifacts/metrics_coverage.csv`; same tables in **Inspect model behaviour →
-Interval coverage**.*
+*Table 3.2 — Observed test coverage (inclusive bounds), overall and by `workingday`, and mean interval width
+(2012-08-01 – 2012-12-31). Widths by `workingday`: Poisson 35.63 / 38.34 (80%) and 54.42 / 58.63 (95%); Bayesian
+124.59 / 124.57 and 190.54 / 190.51. Source: `artifacts/metrics_coverage.csv`; same tables in **Inspect model
+behaviour → Interval coverage**.*
 
 ![Observed interval coverage by hour of day for Poisson and Bayesian models](figures/coverage_by_hour.png)
 
@@ -230,24 +213,19 @@ validation accuracy here. Even the three-input model at α = 10 (57.34) stays fa
 | `previous_hour_count` | standardised | +87.0369 | +84.8760 | +76.8210 | +68.6043 | +58.4774 | +57.1522 |
 | `previous_week_count` | standardised | +38.8888 | +39.4656 | +43.7466 | +48.5175 | +53.6605 | +51.7158 |
 | `previous_day_count` | standardised | +17.4073 | +17.8411 | +21.8105 | +25.6529 | +29.9038 | +27.8774 |
-| `previous_24_hour_mean` | standardised | −2.3280 | −1.2642 | 0 | 0 | 0 | 0 |
 | `previous_hour_temp` | standardised | +11.5698 | +7.0552 | +2.9135 | +2.8156 | 0 | 0 |
 | `previous_hour_hum` | standardised | −7.5132 | −7.4473 | −7.2831 | −7.2105 | −3.0647 | 0 |
-| `previous_hour_windspeed` | standardised | −3.8845 | −3.5117 | −2.6796 | −2.3890 | 0 | 0 |
 | `hour=08` | 0/1 indicator | +88.3255 | +86.5580 | +68.9081 | +46.3014 | 0 | 0 |
 | `hour=09` | 0/1 indicator | −57.3573 | −51.4865 | −36.6007 | −21.7338 | 0 | 0 |
 | `hour=17` | 0/1 indicator | +75.9299 | +77.7524 | +62.6080 | +39.8563 | 0 | 0 |
 | `hour=19` | 0/1 indicator | −54.9022 | −46.6633 | −31.0248 | −17.3072 | 0 | 0 |
 | `month=07` | 0/1 indicator | −18.8375 | −13.3618 | −0.8366 | 0 | 0 | 0 |
-| `weekday=3` | 0/1 indicator | −1.0924 | −0.2522 | 0 | 0 | 0 | 0 |
-| `holiday` | 0/1 indicator | −6.3532 | −0.7196 | 0 | 0 | 0 | 0 |
-| `workingday` | 0/1 indicator | +0.7552 | +1.4024 | 0 | 0 | 0 | 0 |
 | `previous_hour_count__missing` | 0/1 flag | −87.3937 | −43.4643 | 0 | 0 | 0 | 0 |
 | `previous_hour_temp__missing` | 0/1 flag | −0.0212 | −19.4238 | 0 | 0 | 0 | 0 |
-| `previous_hour_hum__missing` | 0/1 flag | 0 | 0 | 0 | 0 | 0 | 0 |
 
-*Table 3.3b — Selected Lasso coefficients across six of the seven penalties (all seven, including α = 0.01, are in
-`artifacts/lasso_path.csv` and the Regularisation panel); `0` means |w| ≤ 10⁻¹⁰.*
+*Table 3.3b — Lasso coefficients that change or become zero, for the inputs discussed below, at six of the seven
+penalties; `0` means |w| ≤ 10⁻¹⁰. Every input at all seven penalties is in `artifacts/lasso_path.csv` and the
+Regularisation panel.*
 
 **Zeros at the selected penalty come from collinearity.** At α = 0.001 five inputs are zero: `hour=03`, `weekday=4`,
 `month=10`, `previous_hour_hum__missing` and `previous_hour_windspeed__missing`. All five sit in exact linear
@@ -309,19 +287,10 @@ and in **Inspect model behaviour → History experiment**.
 `artifacts/validation_results.csv` (`history` rows), `artifacts/config.json` (`history_experiment`); same table in
 **Inspect model behaviour → History experiment**.*
 
-| Ridge $\alpha$ | Calendar-only validation MAE | Full-input validation MAE |
-| ---: | ---: | ---: |
-| `0.01` | **115.1690** (selected) | **50.2284** (selected) |
-| `0.1` | 115.1796 | 50.2291 |
-| `1.0` | 115.2853 | 50.2363 |
-| `10.0` | 116.3259 | 50.3087 |
-| `100.0` | 125.5079 | 51.0513 |
-
-*Table 3.4b — Both variants over the five penalties (2,208 validation hours). Source:
-`artifacts/validation_results.csv` (`experiment = history`).*
 
 The result does not depend on the penalty: the worst full-input setting (51.05 at α = 100) beats the best
-calendar-only setting (115.17) by more than 64. Against the baseline (123.88), the calendar-only Ridge gains only
+calendar-only setting (115.17) by more than 64 (all ten fits in `artifacts/validation_results.csv`,
+`experiment = history`). Against the baseline (123.88), the calendar-only Ridge gains only
 8.72; the other 64.94 of the 73.66 gap appears only when the history inputs are added.
 
 *Hypothesis:* calendar-only Ridge stays above 115 because demand rose between the training window and May–July
@@ -372,14 +341,11 @@ bins with the largest changes, and the split at 243.6 (all 21 bins are in `artif
 | 2 | `[60.9, 91.35)` | 1,107 | 9.59% | 83 | 3.76% | −5.83 pp |
 | 3 | `[91.35, 121.8)` | 974 | 8.44% | 68 | 3.08% | −5.36 pp |
 | 4 | `[121.8, 152.25)` | 903 | 7.83% | 94 | 4.26% | −3.57 pp |
-| 8 | `[243.6, 274.05)` | 413 | 3.58% | 147 | 6.66% | +3.08 pp |
-| 16 | `[487.2, 517.65)` | 89 | 0.77% | 75 | 3.40% | +2.63 pp |
-| 1 | `[30.45, 60.9)` | 1,116 | 9.67% | 162 | 7.34% | −2.33 pp |
 | — | All bins `< 243.6` (bins 0–7) | 8,980 | 77.82% | 1,107 | 50.14% | −27.69 pp |
 | — | All bins `≥ 243.6` (bins 8–20) | 2,559 | 22.18% | 1,101 | 49.86% | +27.69 pp |
 
-*Table 3.5 — The eight bins with the largest share changes, and the split at 243.6 rentals/hour. Source:
-`artifacts/count_distribution.csv` (TV = 0.2846).*
+*Table 3.5 — The five bins with the largest share changes, and the split at 243.6 rentals/hour (all 21 bins are in
+`artifacts/count_distribution.csv`; TV = 0.2846).*
 
 Every bin below 213.15 (bins 0–6) loses share, most of all [0, 30.45) (from 23.9% to 15.6%) and the range
 [60.9, 152.25) (bins 2–4 together: −14.8 percentage points). Every bin from 213.15 up (bins 7–20) gains. The largest
