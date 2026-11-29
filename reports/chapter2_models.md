@@ -53,8 +53,9 @@ a group cannot be identified, and no weight should be read as a causal effect.
 
 Poisson regression fits a log-linear mean with an L2 penalty
 (`sklearn.linear_model.PoissonRegressor(alpha=..., solver="newton-cholesky", tol=1e-10, max_iter=10_000)`). With
-α > 0 the objective is strictly convex, and this solver reaches its single minimum, so the fit does not depend on
-the machine's floating-point summation order.
+α > 0 the objective is strictly convex, so it has a single minimum. This solver converges to it instead of stopping
+short: refitting the real training rows in reverse order must change no validation forecast by 1e-8 or more
+(`test_poisson_fit_does_not_depend_on_the_row_order_on_the_real_data`).
 
 $$\mu(x) = \exp(b + x^\top w) > 0, \qquad \Pr[Y = k \mid x] = \frac{\exp(-\mu)\,\mu^k}{k!}, \quad k = 0, 1, 2, \dots$$
 

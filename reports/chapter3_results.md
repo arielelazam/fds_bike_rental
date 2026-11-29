@@ -138,8 +138,8 @@ Interval coverage**.*
 
 Poisson under-covers everywhere: 23% at 80% and 35% at 95%, lower on weekends and holidays (18% / 26%) than on
 working days (26% / 39%). It under-covers at every hour of the day (Figure 3.2). At 80% coverage is lowest at 06:00
-(1.3%), 07:00 (2.0%), 17:00 (7.2%) and 08:00 (8.6%), and highest at 04:00 (60%). A single hour has only about 150
-test hours, so these rates are noisier than the totals.
+(1.3%), 07:00 (2.0%), 17:00 (7.2%), 09:00 (7.9%) and 08:00 (8.6%), and highest at 04:00 (60%). A single hour has
+only about 150 test hours, so these rates are noisier than the totals.
 
 Two observed facts fit this. First, the counts are heavily overdispersed: the Pearson dispersion
 (1/n)Σ(y − μ)²/μ is 37.66 on validation and 42.40 on test (`python scripts/report_diagnostics.py`; `ai_log.md`
@@ -349,7 +349,7 @@ bins with the largest changes, and the split at 243.6 (all 21 bins are in `artif
 
 Every bin below 213.15 (bins 0–6) loses share, most of all [0, 30.45) (from 23.9% to 15.6%) and the range
 [60.9, 152.25) (bins 2–4 together: −14.8 percentage points). Every bin from 213.15 up (bins 7–20) gains. The largest
-single rise is the overflow bin [609, ∞): from 1.0% of training hours (117, the top 1% by construction) to 9.2% of
+single rise is the overflow bin [609, ∞): from 1.0% of training hours (117, the top 1% by construction) to 9.1% of
 validation hours (202), about nine times as many.
 
 ### Relation to validation performance, and the limits of TV
@@ -359,7 +359,7 @@ The shift helps read three validation results.
 - **Baseline and calendar-only Ridge** (123.88 and 115.17) cannot follow a level that their training calendar cells
   never contained. Calendar-only Ridge has the 12 month indicators, so it can follow seasonal differences seen in
   training (May–July 2011), but it has no year input and no history. *Interpretation:* this is why both lag behind
-  in a period where half the hours are at 243.6 or more and 9.2% above the training 99th percentile.
+  in a period where half the hours are at 243.6 or more and 9.1% above the training 99th percentile.
 - **The full-input linear models** (50.23 for all three) receive updated lagged counts during replay and follow the
   higher level without refitting.
 - **Poisson and the Bayesian noise.** *Hypothesis:* more hours above the training range also mean larger absolute
