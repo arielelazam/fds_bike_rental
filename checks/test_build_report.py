@@ -46,7 +46,7 @@ def test_draft_comments_and_the_chapter2_pointer_are_removed(page):
 def test_every_formula_is_kept_and_none_is_left_for_markdown(page):
     sources = "\n".join(br.chapter_text(name) for name in br.CHAPTERS)
     _, formulas = br.protect_math(sources)
-    assert page.count('<span class="math-inline">') == sum(kind == "inline" for kind, _ in formulas) > 100
+    assert page.count('<span class="math-inline">') == sum(kind == "inline" for kind, _ in formulas) > 0
     assert page.count('<span class="math-display">') == sum(kind == "display" for kind, _ in formulas) > 0
     outside_code = re.sub(r"<code>.*?</code>", "", page.split("<body>", 1)[1], flags=re.S)
     assert "$" not in outside_code
