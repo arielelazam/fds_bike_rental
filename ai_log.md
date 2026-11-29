@@ -147,22 +147,24 @@ Team rules:
   separation between validation and test. The output and tests are the Poisson dispersion metric, the Bayesian
   residual variance ratio, counting the negative endpoints and the Poisson tail, and of course tests on the real
   data."
-- **AI response (excerpt):** implemented `scripts/report_diagnostics.py` and `checks/test_report_diagnostics.py`
-  on a dedicated branch from `main`, reading only `artifacts/predictions.csv` (`float_precision="round_trip"`)
-  and `artifacts/config.json`:
-  - Pure validated helpers `pearson_dispersion(actual, mu)` and `bayesian_variance_ratio(actual, raw_mean, sigma2_train)`
-    (using `ddof=0` to match training $\sigma^2$ estimation in Decision 1), rejecting non-positive $\mu$ or $\sigma^2$,
-    non-finite values, or mismatched lengths.
-  - Period-separated summaries `dispersion_summary`, `clipping_and_bounds_summary`, `poisson_tail_summary`
-    (deterministic sort by `abs_error` desc, `timestamp` asc), and `bayesian_variance_decomposition`.
-  - Unit tests verifying exact hand-calculated values, period isolation (mutating test rows leaves validation
-    diagnostics bit-for-bit identical), real-artifact agreement with Chapter 3, and a SHA-256 directory check
-    proving the CLI modifies zero files in `artifacts/`.
+- **AI response (excerpt):**
+  > `scripts/report_diagnostics.py` — פקודה שחזורית קריאה-בלבד (`float_precision="round_trip"`, הפרדת validation/test, ללא שינוי ב-`artifacts/`).
+  > `checks/test_report_diagnostics.py` — **7 passed in 0.76s** עם `-W error::UserWarning` (כולל בדיקת SHA-256 שאף קובץ ב-`artifacts/` לא משתנה).
+
+  *Translation:* "`scripts/report_diagnostics.py` — a reproducible read-only command (`float_precision="round_trip"`,
+  validation/test separation, no modification to `artifacts/`). `checks/test_report_diagnostics.py` — 7 passed in
+  0.76s with `-W error::UserWarning` (including a SHA-256 check that no file in `artifacts/` changes)."
+
+  The implementation reads only `artifacts/predictions.csv` (`float_precision="round_trip"`) and
+  `artifacts/config.json`, provides validated helpers `pearson_dispersion`, `bayesian_variance_ratio` (`ddof=0`
+  to match Decision 1), period-separated summaries (`dispersion_summary`, `clipping_and_bounds_summary`,
+  `poisson_tail_summary`, `bayesian_variance_decomposition`, plus `ridge_hourly_diagnostics` added in `5ceed60`),
+  and unit/real-data tests including period isolation and SHA-256 read-only checks.
 - **Decision:** Accepted. Every constraint stated in the prompt (`float_precision="round_trip"`, no retraining,
   no writes to `artifacts/`, strict validation/test separation, and real-data verification) is enforced by an
   executable pytest check.
-- **Code reference:** `scripts/report_diagnostics.py`, `checks/test_report_diagnostics.py`; branch
-  `doron/7.5-report-diagnostics-and-ai-log`.
+- **Code reference:** `scripts/report_diagnostics.py`, `checks/test_report_diagnostics.py`; commits `0fcc962`,
+  `5ceed60`, PR #95.
 - **Verification run:**
   - `.venv\Scripts\python.exe scripts/report_diagnostics.py` → exited 0; validation (`n=2208`): Poisson Pearson
     dispersion `37.660097`, Bayesian variance ratio `2.254881`; test (`n=3632`): Poisson Pearson dispersion
@@ -170,7 +172,7 @@ Team rules:
     Bayesian negative lower endpoints `878` (80%) / `1,097` (95%), Poisson `max_mu=2531.5008`, `n_mu_gt_1000=207`,
     `n_abs_error_gt_500=109`.
   - `.venv\Scripts\python.exe -m pytest checks/test_report_diagnostics.py -W error::UserWarning -v` →
-    **7 passed in 0.76s** (0 failed, 0 skipped).
+    **8 passed** (0 failed, 0 skipped; 7 in the initial commit `0fcc962`, 8 after adding hourly diagnostics in `5ceed60`).
 
 ---
 
