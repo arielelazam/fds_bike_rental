@@ -55,8 +55,11 @@ streamlit run app.py
 ```
 
 - `train_evaluate.py` writes every result to `artifacts/`. It took **7.6 s** in the clean-environment run.
-  The rerun reproduces the committed files: only the measured `train_seconds` changes.
-- `pytest checks` should end with **0 failed and 0 skipped**. In the clean-environment run: 179 passed in 149 s.
+  On the same machine the rerun reproduces the committed files exactly, except the measured `train_seconds`; on
+  another machine the last floating-point digits may differ (compare with `git diff --ignore-cr-at-eol`; see
+  [docs/checks_record.md](docs/checks_record.md)).
+- `pytest checks` should end with **0 failed and 0 skipped**. It takes about 4 minutes; the number of checks and
+  the latest recorded run are in [docs/checks_record.md](docs/checks_record.md).
 - On its first run, Streamlit asks for an email address. Press Enter to skip. The app opens at
   http://localhost:8501.
 
@@ -181,7 +184,8 @@ In VS Code, select the interpreter with `Ctrl+Shift+P` → *Python: Select Inter
 ├── data/raw/              # hour.csv (downloaded, git-ignored)
 ├── notebooks/             # EDA (one owner per notebook: NN-<name>-topic.ipynb)
 ├── reports/               # report chapters, OUTLINE.md, figures/; report.pdf at the end
-├── scripts/               # download_data.py, make_figures.py (report figures), make_dummy_artifacts.py (UI placeholders)
+├── scripts/               # download_data.py; make_figures.py, report_diagnostics.py, chapter2_numbers.py and
+│                          #   build_report.py (report); make_dummy_artifacts.py (UI placeholders)
 ├── docs/                  # the assignment PDF, SPEC.md (partial Hebrew translation), outputs.md, checks_record.md
 ├── ai_log.md              # AI usage log (≥ 6 entries)
 ├── AGENTS.md, CLAUDE.md   # working rules for AI coding assistants
@@ -212,8 +216,9 @@ https://doi.org/10.24432/C5W894
 
 ## Deliverables
 
-- Report: `reports/report.pdf` _(TBD, see [reports/OUTLINE.md](reports/OUTLINE.md))_
-- Screen recording: _(link TBD)_
+- Report: [reports/report.pdf](reports/report.pdf), built from the chapter files in [reports/](reports/) (see
+  *Building the report* below)
+- Screen recording: _(link added after recording; script: [docs/recording_script.md](docs/recording_script.md))_
 - AI usage log: [ai_log.md](ai_log.md)
 - Saved results: [artifacts/](artifacts/) (predictions, metrics, validation results, audit, inputs) and the frozen
   configuration [artifacts/config.json](artifacts/config.json)
@@ -222,3 +227,17 @@ https://doi.org/10.24432/C5W894
 - Executable checks: [checks/](checks/); record of the checks run: [docs/checks_record.md](docs/checks_record.md)
 - Dependencies: [requirements.txt](requirements.txt) (pinned)
 - Assignment: [docs/FoDS_Final_Project_B_Classical.pdf](docs/FoDS_Final_Project_B_Classical.pdf)
+
+### Building the report
+
+The report is written as Markdown chapters in `reports/` and assembled into `reports/report.pdf`:
+
+```powershell
+python scripts/make_figures.py      # the five figures, from artifacts/ only (a few seconds)
+python scripts/build_report.py      # joins the chapters, typesets formulas, prints reports/report.pdf (about 3 s)
+```
+
+`build_report.py` prints with a locally installed Chrome or Edge in headless mode and loads the formula typesetter
+(KaTeX) from a CDN, so it needs a network connection. `--html-only` writes `reports/report.html` without printing.
+Numbers quoted from secondary summaries of the saved predictions are reproduced by
+`python scripts/report_diagnostics.py`.

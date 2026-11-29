@@ -38,18 +38,19 @@ owner corrects or approves before the commit. A correction by the owner goes int
 ## Owners and dates
 
 Each chapter is a Markdown file in `reports/`, assembled into `report.pdf` at the end. The task split is the one
-agreed on 2026-11-26 (Doron keeps 7.3 in part; Ariel takes the models part of 7.2). **The split of chapter 3
-between Ariel and Or is a proposal until Or confirms it.**
+agreed on 2026-11-26 (Doron keeps 7.3 in part; Ariel takes the models part of 7.2). **Updated 2026-11-28:** by
+agreement, Doron wrote sections 2.4–2.6, all of chapter 3 and chapter 4; the Writer column below shows who wrote
+each part.
 
 | Part | File | Writer | Reviewer | Draft | Reviewed |
 | --- | --- | --- | --- | --- | --- |
-| 1 Application and design | `chapter1_application_and_design.md` (draft in #62) | Ariel | Or | 2026-12-03 | 2026-12-08 |
-| 2.1–2.3 Data, periods, inputs, preprocessing | `chapter2_data_and_modelling.md` (draft in #66) | Or | Ariel | 2026-12-03 | 2026-12-08 |
-| 2.4–2.6 Models, selection, Bayesian example | same file | Ariel | Doron | 2026-12-05 | 2026-12-08 |
-| 3.1–3.2 Point errors, Poisson score, coverage | `chapter3_results.md` | Ariel (proposed) | Doron | 2026-12-05 | 2026-12-10 |
-| 3.3–3.4 Lasso experiment, history experiment | same file | Doron | Ariel | 2026-12-05 | 2026-12-10 |
-| 3.5–3.6 Count distribution, errors and residuals | same file | Or (proposed) | Ariel | 2026-12-05 | 2026-12-10 |
-| 4 Limitations and improvements | `chapter4_limitations.md` | Or | Doron | 2026-12-06 | 2026-12-10 |
+| 1 Application and design | `chapter1_application_and_design.md` | Ariel | Or | 2026-12-03 | 2026-12-08 |
+| 2.1–2.3 Data, periods, inputs, preprocessing | `chapter2_data_and_modelling.md` | Or | Doron | 2026-12-03 | 2026-12-08 |
+| 2.4–2.6 Models, selection, Bayesian example | `chapter2_models.md` | Doron | Or | 2026-12-05 | 2026-12-08 |
+| 3.1–3.2 Point errors, Poisson score, coverage | `chapter3_results.md` | Doron | Or | 2026-12-05 | 2026-12-10 |
+| 3.3–3.4 Lasso experiment, history experiment | same file | Doron | Or | 2026-12-05 | 2026-12-10 |
+| 3.5–3.6 Count distribution, errors and residuals | same file | Doron | Or | 2026-12-05 | 2026-12-10 |
+| 4 Limitations and improvements | `chapter4_limitations.md` | Doron | Or | 2026-12-06 | 2026-12-10 |
 
 After that: final text 2026-12-13 · `report.pdf` assembled (Ariel) 2026-12-14 · recording 2026-12-15 ·
 final README and tag `v1.0` 2026-12-16 · submission 2026-12-17.
