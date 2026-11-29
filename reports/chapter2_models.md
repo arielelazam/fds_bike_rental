@@ -159,8 +159,9 @@ selection to `artifacts/config.json`; all were reloaded before test replay
 (`test_test_period_changes_do_not_alter_frozen_parameters` in `checks/test_leakage_and_missing.py`
 confirms on the real `hour.csv` that altering test counts and weather leaves every frozen parameter
 and selection unchanged, alongside the synthetic check
-`test_changing_test_outcomes_does_not_change_any_choice` in `checks/test_pipeline.py`). On the subsequent test period, the five-model ranking stayed identical, with
-Ridge at `48.9555` vs. Bayesian `48.9569` and Lasso `48.9612` (full test analysis in Section 3.1).
+`test_changing_test_outcomes_does_not_change_any_choice` in `checks/test_pipeline.py`). On the
+subsequent test period, the five-model ranking stayed identical, with Ridge at `48.9555` vs.
+Bayesian `48.9569` and Lasso `48.9612` (full test analysis in Section 3.1).
 
 ## 2.6 Worked Bayesian forecast on an actual input (`2012-08-01 08:00`)
 
