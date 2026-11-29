@@ -225,6 +225,8 @@ https://doi.org/10.24432/C5W894
 - Fitted models and preprocessing: [artifacts/models/](artifacts/models/)
 - Output files (columns, units, meaning of empty cells): [docs/outputs.md](docs/outputs.md)
 - Executable checks: [checks/](checks/); record of the checks run: [docs/checks_record.md](docs/checks_record.md)
+- Requirements traceability (each PDF requirement → code → check → report section):
+  [docs/requirements_traceability.md](docs/requirements_traceability.md)
 - Dependencies: [requirements.txt](requirements.txt) (pinned)
 - Assignment: [docs/FoDS_Final_Project_B_Classical.pdf](docs/FoDS_Final_Project_B_Classical.pdf)
 
