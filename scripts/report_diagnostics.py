@@ -120,11 +120,11 @@ def poisson_tail_summary(pred: pd.DataFrame, period: str = "test", top_n: int = 
     return {
         "period": period,
         "n_hours": int(len(sub)),
-        "max_mu": float(sub["point"].max()),
+        "max_mu": float(sub["raw_mean"].max()),
         "max_abs_error": float(sub["abs_error"].max()),
-        "n_mu_gt_1000": int((sub["point"] > 1000.0).sum()),
+        "n_mu_gt_1000": int((sub["raw_mean"] > 1000.0).sum()),
         "n_abs_error_gt_500": int((sub["abs_error"] > 500.0).sum()),
-        "top_errors": top[["timestamp", "actual", "point", "signed_error", "abs_error"]].reset_index(drop=True),
+        "top_errors": top[["timestamp", "actual", "raw_mean", "signed_error", "abs_error"]].reset_index(drop=True),
     }
 
 

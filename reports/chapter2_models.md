@@ -1,8 +1,8 @@
 <!--
 DRAFT of report chapter 2, modeling part (task 7.2, sections 2.4–2.6).
 Owner: Doron (taken from Ariel by agreement on 2026-11-26).
-Kept in its own file to avoid merge conflicts with PR #66 (Or's sections 2.1–2.3 in
-reports/chapter2_data_and_modelling.md); paste directly under 2.3 once PR #66 merges.
+Continues sections 2.1–2.3 in reports/chapter2_data_and_modelling.md (which points to this file at
+the end of 2.3); include in sequence when assembling reports/report.pdf.
 Every number comes from artifacts/config.json, artifacts/validation_results.csv,
 artifacts/predictions.csv, artifacts/inputs.csv, artifacts/models/baseline_table.csv,
 artifacts/models/preprocessing.json, artifacts/models/bayesian_posterior_mean.csv and
@@ -154,10 +154,14 @@ default model were frozen in `artifacts/config.json` before any test hour was sc
 
 **Ridge (`alpha = 0.01`)** is frozen as the default model because it achieved the lowest validation
 MAE (`50.2284`), ahead of Bayesian (`50.2302`, margin `0.0018`) and Lasso (`50.2313`, margin `0.0029`).
-All five fitted models, the `Preprocessor`, and `artifacts/config.json` were written to `artifacts/models/`
-and reloaded before test replay (`checks/test_pipeline.py` confirms that modifying test outcomes
-alters nothing frozen). On the subsequent test period, the five-model ranking stayed identical, with
-Ridge at `48.9555` vs. Bayesian `48.9569` and Lasso `48.9612` (full test analysis in Section 3.1).
+All five fitted models and the `Preprocessor` were written to `artifacts/models/`, and the frozen
+selection to `artifacts/config.json`; all were reloaded before test replay
+(`test_test_period_changes_do_not_alter_frozen_parameters` in `checks/test_leakage_and_missing.py`
+confirms on the real `hour.csv` that altering test counts and weather leaves every frozen parameter
+and selection unchanged, alongside the synthetic check
+`test_changing_test_outcomes_does_not_change_any_choice` in `checks/test_pipeline.py`). On the
+subsequent test period, the five-model ranking stayed identical, with Ridge at `48.9555` vs.
+Bayesian `48.9569` and Lasso `48.9612` (full test analysis in Section 3.1).
 
 ## 2.6 Worked Bayesian forecast on an actual input (`2012-08-01 08:00`)
 
@@ -211,7 +215,8 @@ and training noise variance $\sigma^2$:
    $n = 11{,}539$ training hours.
 3. **Total predictive variance and SD:**
    $$v_* = \sigma^2 + \phi^\top S \phi = 2{,}349.1329 + 15.8909 = \mathbf{2{,}365.0239}, \qquad \sqrt{v_*} = \mathbf{48.6315}\text{ rentals/hour}.$$
-4. **Central Gaussian intervals** (around unclipped $\mu_* = 664.3661$):
+4. **Central Gaussian intervals** (around unclipped $\mu_* = 664.3661$; parenthesised endpoints use the
+   exact normal quantiles `scipy.stats.norm.ppf` rather than the 5-decimal rounded $z$ shown):
    - **80% interval:** $664.3661 \pm 1.28155 \times 48.6315 = \mathbf{[602.04,\; 726.69]}$ (`[602.0423, 726.6899]`).
    - **95% interval:** $664.3661 \pm 1.95996 \times 48.6315 = \mathbf{[569.05,\; 759.68]}$ (`[569.0501, 759.6821]`).
 
