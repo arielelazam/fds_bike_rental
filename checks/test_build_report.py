@@ -70,3 +70,16 @@ def test_figures_are_the_ones_make_figures_writes(page):
     written = set(re.findall(r'out / "([a-z_]+\.png)"', source))
     embedded = re.findall(r'<img src="figures/([^"]+)"', page)
     assert embedded and set(embedded) <= written and len(mf.FIGURES) == len(written)
+
+
+def test_table_line_breaks_change_no_text(page):
+    """tidy_tables only adds break opportunities and classes; the words of every table stay as they were."""
+    raw = ('<table><tr><td><code>2012-10-02 08:00</code> n (<span class="math-inline">\(n\)</span>)</td></tr></table>'
+           '<table><tr><td><code>test_a.py::test_b_c</code></td></tr></table><p><code>test_x::test_y</code></p>')
+    out = br.tidy_tables(raw)
+    assert re.sub(r"<[^>]+>", "", out) == re.sub(r"<[^>]+>", "", raw)
+    assert '<code class="nowrap">2012-10-02 08:00</code>' in out
+    assert '<span class="nowrap">(<span class="math-inline">\(n\)</span>)</span>' in out
+    assert '<table class="long"><tr><td><code>test_<wbr>a.py::<wbr>test_<wbr>b_<wbr>c</code>' in out
+    assert out.count('class="long"') == 1 and out.endswith("<p><code>test_x::test_y</code></p>")
+    assert page.count('<table class="long">') == 1                       # only the table of checks in 4.4

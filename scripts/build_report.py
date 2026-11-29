@@ -53,25 +53,33 @@ TOKENS = re.compile(r"(?P<fence>```.*?```)|(?P<code>`[^`\n]*`)|(?P<display>\$\$.
 PLACEHOLDER = "KATEXMATH{:05d}X"
 
 CSS = """
-@page { size: A4; margin: 18mm 16mm 18mm 16mm;
+@page { size: A4; margin: 15mm 16mm 16mm 16mm;
         @bottom-center { content: counter(page); font: 9pt "Segoe UI", Arial, sans-serif; color: #555; } }
 @page :first { @bottom-center { content: none; } }
-body { font: 10.5pt/1.45 "Segoe UI", Arial, sans-serif; color: #111; }
+body { font: 10pt/1.42 "Segoe UI", Arial, sans-serif; color: #111; }
 h1 { font-size: 18pt; margin: 0 0 8pt; break-before: page; border-bottom: 1px solid #999; padding-bottom: 3pt; }
 h2 { font-size: 13.5pt; margin: 16pt 0 6pt; break-after: avoid; }
 h3 { font-size: 11.5pt; margin: 12pt 0 4pt; break-after: avoid; }
 p, li { orphans: 3; widows: 3; }
-table { border-collapse: collapse; margin: 6pt 0 10pt; font-size: 9pt; break-inside: auto; }
+table { border-collapse: collapse; margin: 6pt 0 10pt; font-size: 8.6pt; break-inside: avoid; }
+table.long { break-inside: auto; }            /* the table of checks is close to a page long: it may break between rows */
+table.long { font-size: 8.2pt; }
+table.long code { font-size: 7.9pt; }
+table.long th:nth-child(1) { width: 16%; }
+table.long th:nth-child(2) { width: 41%; }
+table + p:has(> em:first-child) { break-before: avoid; }  /* keep a caption with its table */
 th, td { border: 1px solid #bbb; padding: 3pt 5pt; vertical-align: top; }
 th { background: #eee; }
 tr { break-inside: avoid; }
-code { font: 8.8pt Consolas, "Courier New", monospace; background: #f3f3f3; padding: 0 2px; word-break: break-word; }
+code { font: 8.4pt Consolas, "Courier New", monospace; background: #f3f3f3; padding: 0 2px; word-break: break-word; }
 pre code { display: block; padding: 6pt; white-space: pre-wrap; }
 img { max-width: 100%; max-height: 105mm; display: block; margin: 6pt auto; }
 p:has(> img) { break-inside: avoid; break-after: avoid; }
 p:has(> img) + p { break-before: avoid; }     /* keep a figure and its caption on one page */
 td:first-child code { white-space: nowrap; }  /* file and feature names in a first column stay whole */
 .math-display { display: block; margin: 6pt 0; text-align: center; }
+.math-display .katex { font-size: 1.08em; }   /* the widest formula (2.6) must stay inside the margins */
+.nowrap, th .math-inline { white-space: nowrap; }
 .title-page { break-after: page; padding-top: 70mm; text-align: center; }
 .title-page h1 { border: none; font-size: 26pt; break-before: avoid; }
 .title-page p { font-size: 12pt; margin: 6pt 0; }
@@ -120,6 +128,20 @@ def restore_math(rendered: str, found: list[tuple[str, str]]) -> str:
     return rendered
 
 
+def tidy_tables(body: str) -> str:
+    """Line breaks in tables: check names break after "_" or "::", not inside a word; "(formula)" and timestamps stay whole."""
+
+    def one(match: re.Match) -> str:
+        table = re.sub(r'\((<span class="math-inline">.*?</span>)\)', r'<span class="nowrap">(\1)</span>', match.group(0))
+        table = re.sub(r"<code>(\d{4}-\d\d-\d\d \d\d:\d\d)</code>", r'<code class="nowrap">\1</code>', table)
+        if "::test_" not in table:
+            return table
+        table = re.sub(r"<code>(.*?)</code>", lambda m: "<code>" + re.sub(r"(_|::)", r"\1<wbr>", m.group(1)) + "</code>", table)
+        return table.replace("<table>", '<table class="long">', 1)
+
+    return re.sub(r"<table>.*?</table>", one, body, flags=re.S)
+
+
 def slug(text: str) -> str:
     return re.sub(r"[^a-z0-9]+", "-", re.sub(r"<[^>]+>", "", text).lower()).strip("-")
 
@@ -155,6 +177,7 @@ def build_html(version: str) -> str:
     markdown = "\n\n".join(chapter_text(name) for name in CHAPTERS)
     protected, formulas = protect_math(markdown)
     body = restore_math(MarkdownIt("commonmark").enable("table").render(protected), formulas)
+    body = tidy_tables(body)
     body, contents = add_anchors_and_contents(body)
     title = (f'<section class="title-page"><h1>{TITLE}</h1><p>{SUBTITLE}</p><p>{html.escape(AUTHORS)}</p>'
              f'<p>Repository: {REPOSITORY}<br>Version: {html.escape(version)}</p></section>')
