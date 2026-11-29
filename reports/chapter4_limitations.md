@@ -46,8 +46,9 @@ In `data/raw/hour.csv`, `weathersit = 3` (the dataset's light rain / snow / thun
 06:00, 260 at 07:00, 134 at 08:00 and 86 at 09:00 (`ai_log.md` entry 10). The model does not receive
 `weathersit`; its previous-hour weather inputs were `temp` 0.58, `hum` 0.83 and `windspeed` 0.1045.
 
-Humidity alone does not mark this morning as unusual. 20.22% of training hours have `hum` ≥ 0.83, and the next
-morning (2012-10-03 08:00) had `hum` 0.88, `weathersit = 2` and 809 rentals. The miss also runs against Ridge's
+Humidity alone does not mark this morning as unusual. 20.22% of training hours have `hum` ≥ 0.83
+(`(train["hum"] >= 0.83).mean()` on the training rows of `data/raw/hour.csv`), and the next morning
+(2012-10-03 08:00) had `hum` 0.88, `weathersit = 2` and 809 rentals. The miss also runs against Ridge's
 average bias at 08:00, which is an under-forecast of 45.86 (Section 3.6).
 
 **Hypothesis on what the model missed.** The day-before count (+17.40 per standard deviation), the week-before
@@ -206,7 +207,7 @@ browser check, all recorded in `docs/checks_record.md`.
 | The target hour and later hours never reach a forecast (p.23 §1) | `test_leakage_and_missing.py::test_changing_target_hour_and_future_rows_does_not_change_inputs_or_forecast`; `test_runtime_forecast.py::test_changing_the_target_hour_or_later_hours_does_not_change_the_runtime_forecast` | changes the target hour's count and weather and every later hour: no input and no forecast of any model changes |
 | An earlier hour does reach its input (p.23 §1) | `test_changing_earlier_hour_updates_matching_history_feature` | changes one eligible earlier hour: only its matching input changes |
 | History by timestamp, not by row (p.4, p.23 §1) | `test_missing_previous_hour_is_flagged_not_shifted` and the other checks in `test_leakage_and_missing.py`, `test_data.py` | the PDF's gap at 2011-01-02 06:00 is flagged missing instead of taking 04:00's count of 3; a recorded zero stays zero; counts 1–24 give a mean of 12.5 and one removed hour makes it missing; `weekday` uses Sunday = 0; `load_hourly` drops `instant`, `casual`, `registered` and applies the cleaning rules; the PDF p.15 inputs are reproduced |
-| Training-only fit, frozen choices (p.23 §2) | `test_pipeline.py::test_changing_test_outcomes_does_not_change_any_choice`, `test_frozen_config_is_on_disk_before_test_replay`; `test_preprocessor.py`, `test_model_selection.py` | changing test outcomes changes no median, scaling value, weight or default; `config.json` is on disk before the test replay |
+| Training-only fit, frozen choices (p.23 §2) | `test_leakage_and_missing.py::test_test_period_changes_do_not_alter_frozen_parameters`; `test_pipeline.py::test_changing_test_outcomes_does_not_change_any_choice`, `test_frozen_config_is_on_disk_before_test_replay`; `test_preprocessor.py`, `test_model_selection.py` | the whole pipeline runs twice on the real data, the second time with altered test counts and weather: no median, encoding, scaling value, weight, selected setting or default changes; `config.json` is on disk before the test replay |
 | Saved models reproduce the saved forecasts (p.2, p.23 §2) | `test_runtime_forecast.py::test_runtime_forecast_equals_predictions_csv_for_every_test_hour_and_model`; `test_pipeline.py` | the app's runtime forecast equals `predictions.csv` within 1e-6 for every test hour and model; the reloaded `.joblib` objects and the readable CSV/JSON files reproduce it too |
 | MAE, RMSE, coverage, width, TV (p.23 §3) | `test_numerical.py::test_mae_rmse`, `test_interval_coverage_inclusive_bounds`; `test_metrics.py::test_coverage_keeps_negative_gaussian_bounds_and_both_ends_inclusive`, `test_total_variation_pdf_example` | the PDF p.16 example gives MAE 2.0 and RMSE √(14/3) ≈ 2.160; coverage is 2/3 with an outcome on an endpoint and negative bounds kept; TV is 0.20 on the PDF p.20 example |
 | Poisson uncertainty (p.23 §3) | `test_numerical.py::test_poisson_interval_matches_scipy`; `test_metrics.py::test_poisson_nll_equals_the_formula` | intervals equal `scipy.stats.poisson.ppf`; the log-probability equals the formula and stays finite at large counts |
@@ -231,9 +232,11 @@ frozen setting; only `train_seconds` differed. Three Windows setup problems foun
 That run used the same computer, so the pipeline was also run on a second machine (`docs/checks_record.md`,
 cross-machine section). The linear models agreed to within 1e-11, but Poisson forecasts differed by up to 0.0295,
 because the default `PoissonRegressor` solver stops before the minimum at a point that depends on the
-floating-point summation order. Refitting the training rows in shuffled orders reproduced the effect (0.025). With
-an exact Newton solver the difference fell to 3e-12, and `artifacts/` was regenerated with it; only Poisson numbers
-changed, none quoted in this report by more than 0.01, and no selection changed.
+floating-point summation order. Refitting the training rows in shuffled orders on one computer reproduced the effect
+(0.025); with an exact Newton solver the same test gives 3e-12. `artifacts/` was regenerated with that solver: apart
+from training times only Poisson results changed, no forecast by more than 0.024, and no selection changed. The
+pipeline has not yet been rerun on a second machine with the new solver, so the 3e-12 is a row-order result on one
+computer, not a cross-machine measurement.
 
 The manual browser check (`docs/checks_record.md` §6.5, PDF p.23 §4) repeated the chapter 1 replay, switched to the
 Bayesian model, opened a large error (2012-09-25 17:00), downloaded the 168 displayed rows, and got a clear message

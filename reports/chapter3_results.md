@@ -54,7 +54,8 @@ Poisson cuts test MAE by 25% against the baseline (86.63), but stays about 38 ab
 worse than the baseline's (174.70 vs 162.58, +7.5%).
 
 All five models fit in under two seconds. These are single wall-clock runs on one Windows computer and vary between
-runs (Lasso took 0.95–1.94 s in four runs of unchanged code), so only their order of magnitude is meaningful.
+runs (Lasso took 1.50 s in the committed run and 0.78 s in the one committed before it, with unchanged Lasso code),
+so only their order of magnitude is meaningful.
 
 ### Why MAE and RMSE differ, especially for Poisson
 
@@ -283,10 +284,9 @@ and in **Inspect model behaviour → History experiment**.
 | Full required input set | 59 | `0.01` | 2,208 | 50.2284 |
 | **Difference (calendar-only − full)** | — | — | 2,208 | **+64.9406** (−56.39%) |
 
-*Table 3.4a — Selected validation MAE of calendar-only and full-input Ridge. Sources:
+*Table 3.4 — Selected validation MAE of calendar-only and full-input Ridge. Sources:
 `artifacts/validation_results.csv` (`history` rows), `artifacts/config.json` (`history_experiment`); same table in
 **Inspect model behaviour → History experiment**.*
-
 
 The result does not depend on the penalty: the worst full-input setting (51.05 at α = 100) beats the best
 calendar-only setting (115.17) by more than 64 (all ten fits in `artifacts/validation_results.csv`,
