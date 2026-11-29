@@ -473,6 +473,22 @@ def test_text_chapter_2_models():
     assert_in("2b", "Poisson: five penalties, α ∈ {10⁻⁵, 10⁻⁴, 10⁻³, 10⁻², 0.1}")
 
 
+def test_text_2_5_smaller_penalties():
+    """2.5: what smaller penalties would score on validation (10 to 40 s, most of it one Lasso fit)."""
+    spec = importlib.util.spec_from_file_location("penalty_sensitivity", ROOT / "scripts" / "penalty_sensitivity.py")
+    script = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(script)
+    t = script.measure()
+    for m in script.SMALLER:                                             # the control: the selected penalty, refitted
+        assert t[(t["model"] == m) & t["selected"]]["val_mae"].item() == pytest.approx(val_mae(m), abs=1e-6)
+    gain = t.groupby("model")["gain_over_selected"].max()
+    best = t.loc[t["val_mae"].idxmin()]
+    assert best["model"] == "ridge"
+    assert {m: min(a) for m, a in script.SMALLER.items()} == {"ridge": 1e-5, "lasso": 1e-4, "poisson": 1e-7, "bayesian": 1e-6}
+    assert_in("2b", f"by at most {gain['ridge']:.4f}, {gain['lasso']:.4f}, {gain['poisson']:.4f} and {gain['bayesian']:.4f}, and Ridge "
+              f"({best['val_mae']:.4f}) would still be the lowest", "Ridge down to 10⁻⁵, Lasso 10⁻⁴, Poisson 10⁻⁷, Bayesian 10⁻⁶")
+
+
 def test_text_3_1_point_errors():
     b, r, p = METRICS.loc["baseline"], METRICS.loc["ridge"], METRICS.loc["poisson"]
     linear = METRICS.loc[["ridge", "lasso", "bayesian"]]
@@ -526,7 +542,8 @@ def test_text_3_2_uncertainty():
         return f"{coverage(model, level, 'workingday', g)['coverage']:.{d}%}"
 
     night = range(0, 6)
-    assert_in("3", f"Bayesian comes close overall ({B[0.8]:.0%} at 80%), Poisson does not ({P[0.8]:.0%})",
+    assert_in("3", f"fall {(0.8 - B[0.8]) * 100:.1f} percentage points short at 80% ({B[0.8]:.2%}) and {(0.95 - B[0.95]) * 100:.1f} at 95% ({B[0.95]:.2%}); "
+              f"the Poisson intervals cover only {P[0.8]:.2%} and {P[0.95]:.2%}",
               f"{int((ba['lower80'] < 0).sum())} of the {len(ba):,} test hours at 80% and {int((ba['lower95'] < 0).sum()):,} at 95%",
               f"of {METRICS.loc['poisson', 'poisson_nll']:.4f} nats/hour", f"each hour of the day has {min(n)}–{max(n)} test hours",
               f"{P[0.8]:.0%} at 80% and {P[0.95]:.0%} at 95%, lower on weekends and holidays ({wd('poisson', 0.8, '0')} / "

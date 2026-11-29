@@ -1,5 +1,5 @@
 <!--
-DRAFT of report chapter 4 (task 7.4).
+Source of report chapter 4 (task 7.4).
 Owner: Doron (taking Chapter 4 by agreement with Or).
 Readability pass on 2026-11-28 (shorter sentences, rounded numbers in running text), approved in advance by Doron
 and Or by phone, for their review in the PR. Two corrections in the same pass: the Bayesian validation coverage now
@@ -219,7 +219,8 @@ rather than forming an inverse; that is a property of the code, not asserted by 
 ### Dashboard, reproduction and manual check
 
 The screen checks (`checks/test_app_shell.py`, `test_data_overview.py`, `test_forecast_screen.py`,
-`test_compare_models.py`, `test_inspect_screen.py`, `test_make_figures.py`) verify that no outcome appears before
+`test_compare_models.py`, `test_inspect_screen.py`, `test_make_figures.py`, `test_period_labels.py`,
+`test_app_never_fits.py`) verify that nothing is fitted while the app runs, that no outcome appears before
 **Reveal**, that changing the hour or model clears the previous result, that missing hours cannot be selected,
 that models without a distribution show **Unavailable**, and that CSV downloads equal the displayed and saved rows
 exactly (`float_precision="round_trip"`).

@@ -1,5 +1,5 @@
 <!--
-DRAFT of report chapter 2 (task 7.2). Owners: Or (2.1–2.3, data and preprocessing, this file), Doron (2.4–2.6, models, in
+Source of report chapter 2 (task 7.2). Owners: Or (2.1–2.3, data and preprocessing, this file), Doron (2.4–2.6, models, in
 reports/chapter2_models.md).
 Sources of the numbers in 2.1–2.3: artifacts/data_audit.csv (audit by period), artifacts/models/preprocessing.json
 (training medians), artifacts/inputs.csv (missing inputs in validation and test), and

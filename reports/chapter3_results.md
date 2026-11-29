@@ -1,5 +1,5 @@
 <!--
-DRAFT of report chapter 3 (task 7.3).
+Source of report chapter 3 (task 7.3).
 Owners: Doron (3.1–3.6, completing Chapter 3 by agreement with Ariel and Or).
 Readability pass on 2026-11-28 (shorter sentences, rounded numbers in running text, tables unchanged), approved in
 advance by Doron and Or by phone, for their review in the PR.
@@ -93,9 +93,10 @@ the baseline and linear models, while August–October peaks still cause large e
 
 ## 3.2 Poisson probability score and interval coverage
 
-Neither model's intervals reach their nominal coverage on test: Bayesian comes close overall (72% at 80%), Poisson
-does not (23%). Only Poisson and Bayesian produce predictive distributions; for the baseline, Ridge and Lasso the
-interval fields are empty in `artifacts/predictions.csv` and marked **Unavailable** in the app.
+Neither model's intervals reach their nominal coverage on test. The Bayesian intervals fall 7.7 percentage points
+short at 80% (72.30%) and 11.4 at 95% (83.65%); the Poisson intervals cover only 23.46% and 34.77%. Only Poisson
+and Bayesian produce predictive distributions; for the baseline, Ridge and Lasso the interval fields are empty in
+`artifacts/predictions.csv` and marked **Unavailable** in the app.
 
 Section 2.4 defines both interval types. What matters here is the variance each assumes: Poisson sets it equal to
 μ, so its width grows only like √μ and leaves out overdispersion and coefficient uncertainty; the Bayesian model

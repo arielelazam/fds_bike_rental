@@ -1,5 +1,5 @@
 <!--
-DRAFT of report chapter 1 (task 7.1). Owner: Ariel. Rewrite of the 2026-11-12 draft (PR 62) after the real
+Source of report chapter 1 (task 7.1). Owner: Ariel. Rewrite of the 2026-11-12 draft (PR 62) after the real
 artifacts and all four screens existed.
 Every number comes from artifacts/predictions.csv, artifacts/config.json, artifacts/data_audit.csv and
 artifacts/inputs.csv; the walkthrough values were also recomputed at runtime from the saved models
