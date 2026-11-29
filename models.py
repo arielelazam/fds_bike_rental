@@ -123,10 +123,18 @@ class LassoModel(_PenalizedLinear):
 
 class PoissonModel:
     """sklearn PoissonRegressor (L2), mu = exp(b + x^T w). point = raw_mean = mu (not rounded).
-    Intervals from scipy.stats.poisson.ppf, treating mu as fixed."""
+    Intervals from scipy.stats.poisson.ppf, treating mu as fixed.
+
+    Solver: Newton with a Cholesky step and a tight tolerance. With alpha > 0 the objective is strictly
+    convex, so it has one minimiser, and this solver reaches it in a few iterations. The default lbfgs with
+    tol=1e-4 stops short of it at a point that depends on the floating-point summation order: refitting the
+    real training rows in another order moved validation mu by up to 0.025 (another machine: 0.0295, #78
+    review). With this solver the same test moves mu by about 3e-12, as for Ridge."""
 
     name = "poisson"
     MAX_ITER = 10_000
+    SOLVER = "newton-cholesky"
+    TOL = 1e-10
 
     def __init__(self, alpha: float = 1.0):
         if not alpha > 0:
@@ -137,7 +145,8 @@ class PoissonModel:
     def fit(self, X, y, calendar=None) -> "PoissonModel":
         from sklearn.linear_model import PoissonRegressor
 
-        self.model_ = PoissonRegressor(alpha=self.alpha, max_iter=self.MAX_ITER).fit(
+        self.model_ = PoissonRegressor(alpha=self.alpha, solver=self.SOLVER, tol=self.TOL,
+                                       max_iter=self.MAX_ITER).fit(
             np.asarray(X, dtype=float), np.asarray(y, dtype=float))
         self.coef_ = self.model_.coef_
         self.intercept_ = float(self.model_.intercept_)
