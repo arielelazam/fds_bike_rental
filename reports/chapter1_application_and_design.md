@@ -202,6 +202,7 @@ procedure for the Bayesian noise variance (entry 8).
 
 The report was written with the same assistant's help in drafting and editing the text. Its content rests on the
 team's decisions and checks: the methods and settings, the design choices, which results to report and how to read
-them. Every number was taken from the saved results. The owner of each section reviewed, corrected and approved it
-before it was merged; `ai_log.md` entry 11 records one such correction, where an AI-drafted hypothesis that named
-outside events was removed from section 2.1.
+them. Numbers come from the saved results in `artifacts/`, from the raw data file or a named script, or from a
+record the text cites (`docs/checks_record.md`, `ai_log.md`). The owner of each section reviewed it, corrected it
+where needed, and approved it before it was merged; `ai_log.md` entry 11 records one such correction, where an
+AI-drafted hypothesis that named outside events was removed from section 2.1.

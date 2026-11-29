@@ -66,7 +66,7 @@ The 6.4 run above used Ariel's computer, so it showed reproducibility on one mac
   rows had an interval endpoint one count away, and Poisson test MAE was 86.63015 against 86.62985. Selections and
   the default model were unchanged. He suggested the solver tolerance as the likely cause, not yet tested.
 - **Cause, tested (Ariel, 2026-11-28):** refitting the selected Poisson model (α = 1e-05) on the real training rows in
-  three shuffled orders, which changes the floating-point summation order as another machine does, moved validation μ
+  three shuffled orders on one computer, a stand-in for another machine's summation order, moved validation μ
   by up to 0.025 with the default `PoissonRegressor` solver (lbfgs, `tol=1e-4`), and by 0.0027 with lbfgs at
   `tol=1e-10`. With `solver="newton-cholesky"` the same test moved μ by 3.0e-12, at `tol` 1e-8, 1e-10 and 1e-12
   alike (7–8 iterations, no warning). With α > 0 the objective is strictly convex, so it has one minimiser, and
@@ -76,12 +76,18 @@ The 6.4 run above used Ariel's computer, so it showed reproducibility on one mac
   rows forward and reversed and requires a validation μ difference below 1e-8. It fails with the old solver and
   passes with the new one.
 - **Effect on the saved results** (`artifacts/` regenerated): only Poisson changed. Largest `raw_mean` change 0.024,
-  34 interval endpoints moved by one count, validation MAE at α = 1e-05 83.960695 → 83.960854, test MAE
-  86.629850 → 86.630251. α = 1e-05 is still selected, Ridge is still the default, and no coverage value changed.
-  Four pipeline runs after the fix (one into a temporary folder, three into `artifacts/`) gave identical files
-  apart from `train_seconds` (compared ignoring CR).
-- **Not yet done:** a rerun on a second machine after the fix. Until then, cross-machine agreement for Poisson rests
-  on the row-order test above, not on a second machine.
+  35 interval endpoints (in 34 rows) moved by one count, largest mean-width change 0.0132 (80%, hour 1), validation
+  MAE at α = 1e-05 83.960695 → 83.960854, test MAE 86.629850 → 86.630251. α = 1e-05 is still selected, Ridge is still
+  the default, and no coverage value changed.
+- **Repeated runs on one computer (2026-11-29, Ariel's computer):** four runs of
+  `python train_evaluate.py --config config.json` in a scratch clone holding all the branches open that day except
+  Doron's review-polish branch. The SHA-256 of every file in `artifacts/`,
+  joblib files included and `metrics.csv` without `train_seconds`, was the same in all four, and
+  `git diff --ignore-cr-at-eol --stat` against the regenerated files listed only `metrics.csv`. Correction: an earlier
+  version of this record said that four runs of 2026-11-28 were identical, but every file had been compared only for
+  two of them.
+- **Not yet done:** a rerun on a second machine after the fix. Until then, cross-machine agreement for Poisson is
+  expected from the row-order test above (3e-12, on one computer), not measured.
 - **How to compare:** files written on Windows have CRLF line endings, so compare with `git diff --ignore-cr-at-eol`
   or `diff --strip-trailing-cr` (finding 2 of the same review).
 
