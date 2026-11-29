@@ -240,5 +240,5 @@ Caveat when reading the coefficients: the required input set (PDF pp.6, 19) has 
 
 Penalised fits remain unique and forecasts are unaffected. However, a single coefficient in such a group is not
 identifiable from the data. Ridge, for example, splits the shared effect equally: the four flags get −21.92 each.
-In the Bayesian posterior these directions keep a large `posterior_sd` (about 20–87, against at most 0.64 for the
-standardised history inputs). Read these coefficients as a group, not one by one.
+In the Bayesian posterior these directions keep a large `posterior_sd` (about 20–87, against 0.49 to 1.09 for the
+seven standardised history inputs). Read these coefficients as a group, not one by one.

@@ -1,6 +1,8 @@
 # Runtime + test dependencies (Python 3.11–3.13).
 # Pinned so all three of us — and the graders — get identical results.
-# To change a version: open a PR that touches only this file.
+# To change a version: open a PR that touches only this file and constraints.txt.
+# constraints.txt fixes the version of every indirect dependency too (for example pyparsing, protobuf).
+-c constraints.txt
 numpy==2.1.3
 pandas==2.2.3
 scipy==1.14.1
