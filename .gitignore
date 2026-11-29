@@ -112,6 +112,8 @@ lightning_logs/
 reports/figures/*
 !reports/figures/.gitkeep
 !reports/report.pdf
+# intermediate page that scripts/build_report.py prints to report.pdf
+reports/report.html
 
 # ---------- Media (screen recording is linked, not committed) ----------
 *.mp4
