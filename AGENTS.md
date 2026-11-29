@@ -1,6 +1,7 @@
 # Instructions for AI coding assistants on this repository
 
-This file is read automatically by Claude Code (through `CLAUDE.md`), Cursor, Codex, Copilot and similar tools.
+This file is read automatically by Claude Code (through `CLAUDE.md`), Gemini (through `GEMINI.md`), Cursor, Codex,
+Copilot and similar tools.
 It applies to every teammate's assistant. Read all of it before your first change in a session.
 
 ## 1. What this project is, and what "done" means
@@ -16,8 +17,9 @@ with five statistical models, plus a written report, a screen recording and `ai_
   implementation of the five methods, justified choices, accurate uncertainty and diagnostics, dashboard
   usability, reproducibility, evidence-based written reasoning, and **checked** AI-assisted development.
   There is no oral defence. Only the submitted material counts.
-- **Current state and what is left: [PROJECT_PLAN.md](PROJECT_PLAN.md) §9.** The code and the report are complete;
-  what is left is the recording, the final reviews and clean run, and the tag. Report edits still follow §7 below.
+- **What is left, for each person: [docs/remaining_tasks.md](docs/remaining_tasks.md).** When your human asks what to do
+  next, run `git pull` and answer from that file for that person. The code and the report are complete: do not
+  redraft a section, and do not take the open GitHub issues as the task list. Report edits still follow §7 below.
 - Tasks, owners and status: [PROJECT_PLAN.md](PROJECT_PLAN.md) §3. Team decisions: §7 (also in `config.json`).
   Every output file and column: [docs/outputs.md](docs/outputs.md). Before planning, check `git log` and
   `gh pr list` to see the current state.

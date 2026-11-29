@@ -19,6 +19,10 @@ Rules for every chapter:
   typesets the formulas with KaTeX and prints `reports/report.pdf` with headless Chrome or Edge (needs the figures
   and a network connection for KaTeX). `--html-only` writes `reports/report.html` without printing.
 
+**Status 2026-11-29: every section is written and on `main`, and `report.pdf` is built.** This outline is kept as the
+requirement checklist and as a record of how the report was written. What is left is in
+[docs/remaining_tasks.md](../docs/remaining_tasks.md). The tables of steps and dates below are history.
+
 ## Drafting order (agreed 2026-11-26)
 
 Each step follows AGENTS.md §7: the assistant says what the PDF asks for, drafts the section, explains it, and the
@@ -75,8 +79,7 @@ Key numbers (2012-08-01 08:00, PDF p.15 example, `predictions.csv`): actual **68
 **664.377497**; Bayesian **664.366097**, 80% [602.04, 726.69]; Poisson **1018.401723**, 80% [978, 1059]; baseline
 **392.003030**. Inputs (screen 2 → Inputs used): 487, 760, 788, 300.4167, 0.64, 0.83, 0.1343, weekday 3.
 
-Gaps: the #62 draft predates the real artifacts and screens 2–4, so it needs a full rewrite. Chapter 1 must also state
-that the report was drafted with an AI assistant and reviewed and corrected by the team (AGENTS.md §7).
+Gaps: none open. Chapter 1 was rewritten in #103; 1.7 states how the report was produced (AGENTS.md §7).
 
 ## Chapter 2: Data and modelling (PDF p.25 §2, second bullet)
 
@@ -104,7 +107,7 @@ Key numbers:
 - Collinear inputs (one-hot blocks + intercept; workingday + holiday = Σ weekday 1–5; four identical
   previous-hour missing flags): `docs/outputs.md`, end of the models section.
 
-Gaps: Or's #66 draft covers 2.1–2.3 and predates the real run. Re-check its numbers against `data_audit.csv`.
+Gaps: none open. `checks/test_report_numbers.py` compares the tables of 2.1–2.6 with their sources.
 
 ## Chapter 3: Results (PDF p.25 §2, third bullet)
 
@@ -132,9 +135,8 @@ Key numbers:
 - Residuals by hour, Ridge (`metrics_residuals_by_hour.csv`): largest means at 07:00 +50.08, 08:00 +45.86,
   09:00 −45.39, 17:00 +36.34 (n = 151–152 each).
 
-Gaps: Poisson's weakness needs an explanation that stays a hypothesis (history inputs linear inside the log link;
-overdispersion). The dispersion figures in ai_log entry 9 are from a one-off command: save them or show the command
-before quoting them.
+Gaps: none open. The dispersion figures are reproduced by `scripts/report_diagnostics.py`; the explanation of Poisson's
+weakness is marked as a hypothesis.
 
 ## Chapter 4: Limitations and improvements (PDF p.25 §2, fourth bullet)
 
