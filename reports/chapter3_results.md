@@ -25,11 +25,11 @@ baseline and Poisson means are already non-negative. Full-test scores are stored
 
 | Model | Selected setting (validation) | Validation MAE (2,208 h) | Test MAE (3,632 h) | Test RMSE (3,632 h) | $\Delta$ Test MAE vs. baseline | RMSE / MAE | Train time (s) |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Seasonal baseline | `—` | 123.8847 | 115.8183 | 162.5811 | — | 1.404 | 0.014 |
-| **Ridge regression (default ★)** | `alpha=0.01` | **50.2284** | **48.9555** | **73.4153** | −66.8628 (−57.73%) | 1.500 | 0.018 |
-| Lasso regression | `alpha=0.001` | 50.2313 | 48.9612 | 73.4192 | −66.8571 (−57.73%) | 1.500 | 0.777 |
-| Poisson count forecast | `alpha=1e-05` | 83.9607 | 86.6299 | 174.7027 | −29.1884 (−25.20%) | 2.017 | 0.260 |
-| Bayesian linear regression | `alpha=0.0001, sigma2=2349.13` | 50.2302 | 48.9569 | 73.4167 | −66.8614 (−57.73%) | 1.500 | 0.018 |
+| Seasonal baseline | `—` | 123.8847 | 115.8183 | 162.5811 | — | 1.404 | 0.016 |
+| **Ridge regression (default ★)** | `alpha=0.01` | **50.2284** | **48.9555** | **73.4153** | −66.8628 (−57.73%) | 1.500 | 0.022 |
+| Lasso regression | `alpha=0.001` | 50.2313 | 48.9612 | 73.4192 | −66.8571 (−57.73%) | 1.500 | 1.504 |
+| Poisson count forecast | `alpha=1e-05` | 83.9609 | 86.6303 | 174.7038 | −29.1880 (−25.20%) | 2.017 | 0.081 |
+| Bayesian linear regression | `alpha=0.0001, sigma2=2349.13` | 50.2302 | 48.9569 | 73.4167 | −66.8614 (−57.73%) | 1.500 | 0.016 |
 
 *Table 3.1 — Validation MAE (2012-05-01 – 2012-07-31) alongside full-test MAE, RMSE, change relative to
 the seasonal baseline, RMSE/MAE ratio, and training time (2012-08-01 – 2012-12-31), in fixed model
@@ -58,11 +58,14 @@ three use the same 59 encoded predictors and selected small regularisation penal
 Figure 3.1, Ridge follows both the weekday twin-peak commute shape and the single midday weekend curve
 (4–5 August 2012), while still missing sharp peaks by tens to hundreds of rentals.
 
-Poisson regression reduces test MAE relative to the baseline by 29.1884 rentals/hour (−25.20%, to
-86.6299), yet stays 37.67 rentals/hour above the linear models in MAE and finishes worse than the
-seasonal baseline in test RMSE (174.7027 vs. 162.5811, +12.1216 rentals/hour or +7.46%). Under the
-documented timing definition, all five models fit in under a second: Baseline (0.014 s), Ridge
-(0.018 s), and Bayesian (0.018 s) are fastest, followed by Poisson (0.260 s) and Lasso (0.777 s).
+Poisson regression reduces test MAE relative to the baseline by 29.1880 rentals/hour (−25.20%, to
+86.6303), yet stays 37.67 rentals/hour above the linear models in MAE and finishes worse than the
+seasonal baseline in test RMSE (174.7038 vs. 162.5811, +12.1227 rentals/hour or +7.46%). Under the
+documented timing definition, all five models fit in under two seconds: Baseline (0.016 s), Bayesian
+(0.016 s) and Ridge (0.022 s) are fastest, followed by Poisson (0.081 s) and Lasso (1.504 s). These are
+single-run wall-clock times on one Windows computer and vary between runs: in the four runs of 2026-11-28 Lasso
+took 0.95–1.94 s with unchanged code, against 0.777 s in the run committed before, and Poisson took 0.08–0.16 s
+with the Newton solver, against 0.260 s with the previous lbfgs solver. Only their order of magnitude is meaningful.
 
 ### Why MAE and RMSE differ, especially for Poisson
 
@@ -75,8 +78,8 @@ For Poisson regression, `RMSE / MAE` rises to 2.017, which flips its comparison 
 (lower MAE, higher RMSE). In `artifacts/predictions.csv`, Poisson produces 207 test hours with
 predicted mean $\mu > 1{,}000$ and 109 test hours with $|\text{actual} - \mu| > 500$. Its three
 largest test misses are all evening rush-hour over-predictions at 18:00: `2012-09-11 18:00`
-($\mu = 2{,}531.50$ vs. actual `877`, error $-1{,}654.50$), `2012-10-24 18:00` ($\mu = 2{,}342.19$ vs.
-actual `858`, error $-1{,}484.19$), and `2012-09-20 18:00` ($\mu = 2{,}328.53$ vs. actual `900`, error
+($\mu = 2{,}531.51$ vs. actual `877`, error $-1{,}654.51$), `2012-10-24 18:00` ($\mu = 2{,}342.21$ vs.
+actual `858`, error $-1{,}484.21$), and `2012-09-20 18:00` ($\mu = 2{,}328.53$ vs. actual `900`, error
 $-1{,}428.53$).
 
 *Hypothesis:* Because standardised lagged counts enter linearly inside the log link
@@ -92,7 +95,7 @@ MAE (50.2284 over 2,208 hours), ahead of Bayesian linear regression (50.2302, ga
 before any test score was computed.
 
 On the test period, the five-model ordering happens to stay the same: Ridge (48.9555) < Bayesian
-(48.9569) < Lasso (48.9612) < Poisson (86.6299) < Baseline (115.8183). That match is an observed
+(48.9569) < Lasso (48.9612) < Poisson (86.6303) < Baseline (115.8183). That match is an observed
 post-hoc outcome, not the reason Ridge was chosen; test results never enter selection, and the 0.0014
 test MAE gap between Ridge and Bayesian has no practical effect on point accuracy (Bayesian trades
 that negligible gap for explicit prediction intervals; Section 3.2).
@@ -133,7 +136,7 @@ truncated; on the test period this occurs on 878 of 3,632 hours at 80% and 1,097
 ### Poisson discrete probability score
 
 Over all 3,632 test hours (`artifacts/metrics.csv`; **Compare models → 2 · Poisson probability score**),
-Poisson achieves a mean negative log-probability $-\log \Pr(Y = y \mid \mu)$ of **25.7143 nats/hour**
+Poisson achieves a mean negative log-probability $-\log \Pr(Y = y \mid \mu)$ of **25.7144 nats/hour**
 (natural log, computed with unrounded $\mu$ via `-scipy.stats.poisson.logpmf(y, mu)`). This is a
 discrete count-probability score, not a continuous Gaussian log-density score, so it is reported for
 Poisson alone and cannot be compared numerically to Gaussian density scores. An average loss of 25.71
@@ -151,7 +154,7 @@ behaviour → Interval coverage**). No group is empty ($n = 3{,}632$ overall; $n
 | --- | :---: | --- | ---: | ---: | ---: |
 | Poisson | 80% | All test hours | 3,632 | **23.46%** | 37.47 |
 | Poisson | 80% | `workingday = 0` (weekend/holiday) | 1,175 | 17.96% | 35.63 |
-| Poisson | 80% | `workingday = 1` (working day) | 2,457 | 26.09% | 38.35 |
+| Poisson | 80% | `workingday = 1` (working day) | 2,457 | 26.09% | 38.34 |
 | Poisson | 95% | All test hours | 3,632 | **34.77%** | 57.27 |
 | Poisson | 95% | `workingday = 0` (weekend/holiday) | 1,175 | 26.13% | 54.42 |
 | Poisson | 95% | `workingday = 1` (working day) | 2,457 | 38.91% | 58.63 |
@@ -180,9 +183,9 @@ is lower on weekends and holidays (`workingday = 0`: 17.96% at 80%, 26.13% at 95
 days (`workingday = 1`: 26.09% and 38.91%), while mean widths differ by only 2.7–4.2 rentals. Across
 the 24 hourly groups (Figure 3.2; each bar has $n = 148\text{–}152$ hours, so single-hour rates are
 noisier than the 3,632-hour total), Poisson under-covers at every hour: 80% coverage falls to 1.32% at
-06:00 (width 21.87), 1.99% at 07:00 (width 39.04), 7.24% at 17:00 (width 70.92), and 8.61% at 08:00
+06:00 (width 21.87), 1.99% at 07:00 (width 39.04), 7.24% at 17:00 (width 70.91), and 8.61% at 08:00
 (width 58.66), reaching a maximum of 60.00% at 04:00 (width 6.07). At 95%, coverage stays at 1.99% at
-07:00, 5.30% at 06:00, and 13.16% at 17:00, reaching 82.00% only at 04:00 (width 9.19).
+07:00, 5.30% at 06:00, and 13.16% at 17:00, reaching 82.00% only at 04:00 (width 9.20).
 
 Two observed facts are consistent with why Poisson intervals miss so often. First, the counts are
 heavily overdispersed relative to $\text{Var} = \mu$: computing the Pearson dispersion
@@ -502,7 +505,7 @@ demand level without refitting. *Hypothesis:* placing 9.15% of validation hours 
 training 99th percentile also widens absolute count fluctuations — consistent with Bayesian validation
 unclipped residual variance (`ddof = 0`, `scripts/report_diagnostics.py`) rising to 2.255× the training
 $\sigma^2$ estimate (Section 3.2) — and pushes Poisson's log-link linear predictor beyond its training
-range (validation MAE 83.9607).
+range (validation MAE 83.9609).
 
 A high TV distance alone does not establish a cause or prove model failure. The training period covers
 16 months spanning two winters (`Jan 2011` – `Apr 2012`), whereas validation covers three summer

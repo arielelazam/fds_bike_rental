@@ -139,10 +139,10 @@ MAE and reduces peak-hour residual bias without violating any time-availability 
 ### Mode 2: Poisson mean blow-up and severe under-coverage from overdispersion
 
 **Observed failure.** On the test audit (Sections 3.1–3.2), Poisson regression finishes worse than the
-seasonal baseline in RMSE (174.7027 vs. 162.5811), producing 207 test forecasts above $\mu = 1{,}000$
-(up to 2,531.50; `python scripts/report_diagnostics.py`). Its test discrete negative log-probability is
-25.7143 nats/hour, and its 80%/95% intervals cover only 23.46% / 34.77% of test hours. The same issue
-appears on **validation**: validation MAE is 83.9607 (vs. 50.2284 for Ridge) and Pearson dispersion is
+seasonal baseline in RMSE (174.7038 vs. 162.5811), producing 207 test forecasts above $\mu = 1{,}000$
+(up to 2,531.51; `python scripts/report_diagnostics.py`). Its test discrete negative log-probability is
+25.7144 nats/hour, and its 80%/95% intervals cover only 23.46% / 34.77% of test hours. The same issue
+appears on **validation**: validation MAE is 83.9609 (vs. 50.2284 for Ridge) and Pearson dispersion is
 37.66 (42.40 on test; `python scripts/report_diagnostics.py`). This under-coverage is consistent with
 strong overdispersion relative to $\text{Var} = \mu$; a misspecified log-link mean likely contributes
 as well (*hypothesis*).
@@ -159,7 +159,7 @@ helper), `metrics.py` (Negative Binomial negative log-PMF), `train_evaluate.py` 
 `run_pipeline`), and `checks/test_models.py` / `checks/test_numerical.py`.
 
 **Validation exercise.** Fit on the 11,539 training hours and compare on the 2,208 validation hours
-against current Poisson (validation MAE 83.9607) across four validation metrics together: validation
+against current Poisson (validation MAE 83.9609) across four validation metrics together: validation
 MAE, validation discrete NLL, maximum validation $\mu$ (checking that extreme over-predictions
 disappear), and validation 80%/95% coverage alongside mean interval width.
 
@@ -292,7 +292,13 @@ In the clean-environment reproduction run (`docs/checks_record.md` §6.4, 2026-1
 Windows / Python 3.13.5), regenerating `artifacts/` from `data/raw/hour.csv` completed in **7.64 s**
 and matched every committed prediction, metric, coefficient, audit count, and frozen setting (only
 `train_seconds` differed); three Windows setup snags uncovered during the run were fixed directly in
-`README.md`. A manual browser walk-through (`docs/checks_record.md` §6.5, PDF p. 23 §4) then verified
+`README.md`. That run used the same computer, so a second check ran the pipeline on another machine
+(`docs/checks_record.md`, cross-machine section). The linear models agreed to within 1e-11, but Poisson forecasts
+differed by up to 0.0295, because the default `PoissonRegressor` solver stops short of the minimiser at a point
+that depends on the floating-point summation order. Refitting the training rows in shuffled orders reproduced the
+effect (0.025). With an exact Newton solver it fell to 3e-12, and `artifacts/` was regenerated with that solver;
+only Poisson numbers changed, no figure quoted in this report by more than 0.01, and no selection changed.
+A manual browser walk-through (`docs/checks_record.md` §6.5, PDF p. 23 §4) then verified
 single-hour replay and Reveal (`2012-08-01 08:00`, Ridge `664.38` vs. saved `664.377497`, actual `681`),
 model switching to Bayesian (`[602.04, 726.69]` / `[569.05, 759.68]`), largest-error inspection (rank 2,
 `2012-09-25 17:00`), exact CSV download parity (168 rows), and clear handling of an unavailable date

@@ -7,7 +7,8 @@ section by section with the assistant and reviewed, corrected and approved by th
 
 Rules for every chapter:
 - Every number comes from a file in `artifacts/` or from a command whose output is shown. Re-read the file before
-  quoting. The numbers below were read from `artifacts/` on 2026-11-26 (commit `f6673af`).
+  quoting. The numbers below were read from `artifacts/` on 2026-11-26 (commit `f6673af`); the Poisson numbers were
+  updated on 2026-11-28, after the exact-solver fix and the regeneration of `artifacts/`.
 - Keep observed facts apart from hypotheses. Never invent an event or a weather cause (PDF p.21).
 - Selection and settings rest on validation. Test results are reported, never used to choose.
 - Refer to the app panel that shows each result (PDF p.25: "Refer to the corresponding app panels and saved results").
@@ -67,7 +68,7 @@ PR. Agree on reviews in the team chat, not through GitHub requests.
 | Walk-through of one actual forecast: input sources, output, revealed outcome, error | p.2, p.15 | screen 2 at 2012-08-01 08:00; `checks/test_runtime_forecast.py` |
 
 Key numbers (2012-08-01 08:00, PDF p.15 example, `predictions.csv`): actual **681**. Ridge (default) point
-**664.377497**; Bayesian **664.366097**, 80% [602.04, 726.69]; Poisson **1018.399115**, 80% [978, 1059]; baseline
+**664.377497**; Bayesian **664.366097**, 80% [602.04, 726.69]; Poisson **1018.401723**, 80% [978, 1059]; baseline
 **392.003030**. Inputs (screen 2 → Inputs used): 487, 760, 788, 300.4167, 0.64, 0.83, 0.1343, weekday 3.
 
 Gaps: the #62 draft predates the real artifacts and screens 2–4, so it needs a full rewrite. Chapter 1 must also state
@@ -92,7 +93,7 @@ Key numbers:
 - Audit (`data_audit.csv`): train 11,664 expected / 11,539 observed / 125 missing; validation 2,208 / 2,208 / 0;
   test 3,672 / 3,632 / 40; all 17,544 / 17,379 / 165. Duplicates 0, excluded rows 0.
 - Selected settings and validation MAE (`validation_results.csv`, 2,208 hours): baseline 123.884706; ridge α=0.01
-  **50.228369**; lasso α=0.001 50.231254; poisson α=1e-05 83.960695; bayesian α=0.0001, σ²=2349.132948
+  **50.228369**; lasso α=0.001 50.231254; poisson α=1e-05 83.960854; bayesian α=0.0001, σ²=2349.132948
   50.230174. Default: **ridge**. Ridge, Bayesian and Lasso differ by less than 0.003 MAE on validation.
 - Bayesian example, 2012-08-01 08:00: mean 664.366097, σ² (noise) 2349.132948, φᵀSφ (coefficients) 15.890936,
   total 2365.023883, 95% [569.05, 759.68], actual 681.
@@ -114,8 +115,8 @@ Gaps: Or's #66 draft covers 2.1–2.3 and predates the real run. Re-check its nu
 
 Key numbers:
 - Test, 3,632 hours (`metrics.csv`): MAE / RMSE — baseline 115.818283 / 162.581074; ridge **48.955504** /
-  73.415255; lasso 48.961218 / 73.419186; poisson 86.629850 / 174.702689; bayesian 48.956899 / 73.416692.
-  Poisson mean −log P(Y=y|μ) **25.714333**.
+  73.415255; lasso 48.961218 / 73.419186; poisson 86.630251 / 174.703755; bayesian 48.956899 / 73.416692.
+  Poisson mean −log P(Y=y|μ) **25.714439**.
 - Coverage, test (`metrics_coverage.csv`, all hours): Poisson 80% **23.46%** (width 37.47), 95% 34.77% (57.27);
   Bayesian 80% **72.30%** (124.58), 95% 83.65% (190.52). By workingday, Poisson 80%: 17.96% (0) vs 26.09% (1).
 - Lasso (`validation_results.csv`): α 0.001 → 10; non-zero coefficients 54, 52, 42, 21, 14, 4, 3; validation MAE
