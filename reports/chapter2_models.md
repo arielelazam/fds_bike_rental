@@ -1,5 +1,5 @@
 <!--
-DRAFT of report chapter 2, modeling part (task 7.2, sections 2.4–2.6).
+Source of report chapter 2, modeling part (task 7.2, sections 2.4–2.6).
 Owner: Doron (taken from Ariel by agreement on 2026-11-26).
 Continues sections 2.1–2.3 in reports/chapter2_data_and_modelling.md (which points to this file at
 the end of 2.3); scripts/build_report.py joins them in sequence when assembling reports/report.pdf.
@@ -144,9 +144,10 @@ models are practically equivalent, and Ridge wins under the fixed rule.
 
 **Every selected penalty is the smallest one tested** (Ridge 0.01, Lasso 0.001, Poisson 10⁻⁵, Bayesian 10⁻⁴).
 Validation MAE is nearly flat at that end of each grid: the two smallest values differ by 0.0007 for Ridge, 0.0283
-for Lasso, 0.0019 for Poisson and 0.0169 for Bayesian (`artifacts/validation_results.csv`). Smaller values were not
-tested, so we cannot say from measurement whether they would score lower; the flat curves suggest any gain would be
-small (*hypothesis*).
+for Lasso, 0.0019 for Poisson and 0.0169 for Bayesian (`artifacts/validation_results.csv`). Smaller penalties were
+measured later, on validation only (`python scripts/penalty_sensitivity.py`: Ridge down to 10⁻⁵, Lasso 10⁻⁴, Poisson
+10⁻⁷, Bayesian 10⁻⁶). They would lower the validation MAE by at most 0.0001, 0.0027, 0.0002 and 0.0019, and Ridge
+(50.2283) would still be the lowest. Since the test results were already known by then, no setting was changed.
 
 The five models and the `Preprocessor` were written to `artifacts/models/` and the frozen selection to
 `artifacts/config.json`, and all were reloaded before the test replay. On the real `hour.csv`,

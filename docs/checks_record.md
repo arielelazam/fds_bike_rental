@@ -93,6 +93,22 @@ The 6.4 run above used Ariel's computer, so it showed reproducibility on one mac
 
 ---
 
+## Automated checks on `main` (2026-11-29)
+
+- **Who and where:** Ariel's computer (Windows 11, Python 3.13.5), run by the assistant at Ariel's request.
+- **What ran:** the full suite and `ruff check .` on `main` after every merge of the day (17 merges).
+- **Last result, commit `d0ca6f1`:** `python -m pytest checks -W error::UserWarning` → **275 passed** in 202.74 s, 0 failed,
+  0 skipped; `python -m ruff check .` → All checks passed!
+- **New checks that day:** `test_report_numbers.py` (every result table of the report cell by cell, and numbers in its
+  text), `test_period_labels.py`, `test_app_never_fits.py`. Each was also tried against deliberate errors: every
+  one of 1,023 changed digit groups in the report's tables, 13 removed labels and 3 added fits or writes made a check
+  fail.
+- **What the report-number check found:** two wrong numbers in chapter 3 (09:00 missing from the hours with the lowest
+  Poisson coverage; 9.2% instead of 9.1% in 3.5). Both were corrected.
+- **A warning of our own:** two `SyntaxWarning`s from `checks/test_build_report.py`, introduced and fixed the same day.
+
+---
+
 ## 6.5 Manual app check (PDF p.23 §4) (2026-11-26)
 
 - **Who:** Ariel and Doron at the browser. The assistant compared what they saw with the saved files.

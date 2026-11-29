@@ -183,7 +183,7 @@ In VS Code, select the interpreter with `Ctrl+Shift+P` → *Python: Select Inter
 │   └── *.csv, config.json #   predictions, metrics, validation results, audit, inputs, frozen config
 ├── data/raw/              # hour.csv (downloaded, git-ignored)
 ├── notebooks/             # EDA (one owner per notebook: NN-<name>-topic.ipynb)
-├── reports/               # report chapters, OUTLINE.md, figures/; report.pdf at the end
+├── reports/               # report.pdf, its chapter files, OUTLINE.md, figures/
 ├── scripts/               # download_data.py; make_figures.py, report_diagnostics.py, chapter2_numbers.py and
 │                          #   build_report.py (report); make_dummy_artifacts.py (UI placeholders)
 ├── docs/                  # the assignment PDF, SPEC.md (partial Hebrew translation), outputs.md, checks_record.md
@@ -242,4 +242,5 @@ python scripts/build_report.py      # joins the chapters, typesets formulas, pri
 `build_report.py` prints with a locally installed Chrome or Edge in headless mode and loads the formula typesetter
 (KaTeX) from a CDN, so it needs a network connection. `--html-only` writes `reports/report.html` without printing.
 Numbers quoted from secondary summaries of the saved predictions are reproduced by
-`python scripts/report_diagnostics.py`.
+`python scripts/report_diagnostics.py`. `python scripts/penalty_sensitivity.py` prints the validation scores of
+smaller penalties quoted in 2.5 (validation only, writes nothing).

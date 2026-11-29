@@ -58,17 +58,18 @@ CSS = """
 @page :first { @bottom-center { content: none; } }
 body { font: 10pt/1.42 "Segoe UI", Arial, sans-serif; color: #111; }
 h1 { font-size: 18pt; margin: 0 0 8pt; break-before: page; border-bottom: 1px solid #999; padding-bottom: 3pt; }
-h2 { font-size: 13.5pt; margin: 16pt 0 6pt; break-after: avoid; }
-h3 { font-size: 11.5pt; margin: 12pt 0 4pt; break-after: avoid; }
+h2 { font-size: 13.5pt; margin: 12pt 0 5pt; break-after: avoid; }
+h3 { font-size: 11.5pt; margin: 9pt 0 3pt; break-after: avoid; }
 p, li { orphans: 3; widows: 3; }
+p:has(+ ul), p:has(+ ol), p:has(+ table) { break-after: avoid; }  /* no lead-in line left alone above a break */
 table { border-collapse: collapse; margin: 6pt 0 10pt; font-size: 8.6pt; break-inside: avoid; }
 table.long { break-inside: auto; }            /* the table of checks is close to a page long: it may break between rows */
 table.long { font-size: 8.2pt; }
 table.long code { font-size: 7.9pt; }
 table.long th:nth-child(1) { width: 16%; }
 table.long th:nth-child(2) { width: 41%; }
-table + p:has(> em:first-child) { break-before: avoid; }  /* keep a caption with its table */
-th, td { border: 1px solid #bbb; padding: 3pt 5pt; vertical-align: top; }
+.table-box { break-inside: avoid; }           /* a table and its caption stay together */
+th, td { border: 1px solid #bbb; padding: 2.2pt 5pt; vertical-align: top; }
 th { background: #eee; }
 tr { break-inside: avoid; }
 code { font: 8.4pt Consolas, "Courier New", monospace; background: #f3f3f3; padding: 0 2px; word-break: break-word; }
@@ -139,7 +140,9 @@ def tidy_tables(body: str) -> str:
         table = re.sub(r"<code>(.*?)</code>", lambda m: "<code>" + re.sub(r"(_|::)", r"\1<wbr>", m.group(1)) + "</code>", table)
         return table.replace("<table>", '<table class="long">', 1)
 
-    return re.sub(r"<table>.*?</table>", one, body, flags=re.S)
+    body = re.sub(r"<table>.*?</table>", one, body, flags=re.S)
+    return re.sub(r"(<table>(?:(?!</table>).)*</table>\s*<p><em>Table .*?</p>)",
+                  r'<div class="table-box">\1</div>', body, flags=re.S)
 
 
 def slug(text: str) -> str:
