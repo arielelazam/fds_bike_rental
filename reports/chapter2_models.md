@@ -132,6 +132,12 @@ data"), we rejected MAE-based selection of $\sigma^2$, estimated $\sigma^2$ stri
 searched only $\alpha$ on validation (small $\alpha$ values are included because the prior also shrinks
 the intercept toward zero).
 
+*How the change was found.* The earlier procedure was noticed when the first full pipeline run was
+reviewed, after that run had already printed its test coverage (61.5% at 80% nominal, 74.6% at 95%;
+`ai_log.md` Entry 8). The change rests on the identifiability argument above and was compared on
+validation only; no setting was chosen with test values, and the coverage reported in Section 3.2 is
+what the revised procedure delivers.
+
 ### Validation selection, tie rule, and frozen default
 
 Within each family, the configuration with the lowest validation MAE is kept; across the five winners,
@@ -156,6 +162,14 @@ default model were frozen in `artifacts/config.json` before any test hour was sc
 
 **Ridge (`alpha = 0.01`)** is frozen as the default model because it achieved the lowest validation
 MAE (`50.2284`), ahead of Bayesian (`50.2302`, margin `0.0018`) and Lasso (`50.2313`, margin `0.0029`).
+These margins are far below any difference that matters for point accuracy: on validation the three
+linear models are practically equivalent, and Ridge has the lowest value under the fixed rule.
+In every regression family the selected value is the **smallest one tested** (Ridge $\alpha = 0.01$,
+Lasso $0.001$, Poisson $10^{-5}$, Bayesian $10^{-4}$). Validation MAE is nearly flat at that end of each
+grid: the two smallest values differ by 0.0007 for Ridge, 0.0283 for Lasso, 0.0019 for Poisson and
+0.0169 for Bayesian (`artifacts/validation_results.csv`). Smaller values were not tested, so we cannot
+say from measurement whether they would score lower; the flat curves suggest that any gain would be
+small (*hypothesis*).
 All five fitted models and the `Preprocessor` were written to `artifacts/models/`, and the frozen
 selection to `artifacts/config.json`; all were reloaded before test replay
 (`test_test_period_changes_do_not_alter_frozen_parameters` in `checks/test_leakage_and_missing.py`
