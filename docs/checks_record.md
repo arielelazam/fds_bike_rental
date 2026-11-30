@@ -88,8 +88,67 @@ The 6.4 run above used Ariel's computer, so it showed reproducibility on one mac
   two of them.
 - **Not yet done:** a rerun on a second machine after the fix. Until then, cross-machine agreement for Poisson is
   expected from the row-order test above (3e-12, on one computer), not measured.
+  *(Update 2026-11-30: completed on Doron's machine below — Poisson max `raw_mean` difference `4.55e-12`, 0 changed
+  endpoints across all 5,840 rows.)*
 - **How to compare:** files written on Windows have CRLF line endings, so compare with `git diff --ignore-cr-at-eol`
   or `diff --strip-trailing-cr` (finding 2 of the same review).
+
+---
+
+## Clean-environment & second-machine run (2026-11-30)
+
+- **Who:** Doron, on a second machine (different computer from Ariel's 6.4 run), following `README.md` and the
+  second-machine comparison commands in `docs/remaining_tasks.md`.
+- **Machine:** Windows 11 (`10.0.26200`), Windows PowerShell `5.1.26100.9818`, `Intel(R) Core(TM) Ultra 5 225U`
+  (14 logical processors), Python `3.13.17` (from `py -3.13`), `numpy 2.1.3`.
+- **Starting point:** fresh `git clone` of `main` (`e87459f`) into an empty folder (`fds_clean_check_20261130`),
+  new `.venv`, no `data/raw/hour.csv`.
+
+### Results
+
+| Step | Command | Outcome |
+| --- | --- | --- |
+| Clone | `git clone https://github.com/arielelazam/fds_bike_rental.git fds_clean_check_20261130` | OK (`main` at `e87459f`) |
+| Environment | `py -3.13 -m venv .venv`; `Set-ExecutionPolicy -Scope Process Bypass`; `.\.venv\Scripts\Activate.ps1` | OK (`Python 3.13.17`) |
+| Install | `python -m pip install -r requirements.txt` (applies `-c constraints.txt`) | OK, all 55 pinned versions installed (53 from local pip cache, 2 downloaded: `certifi`, `narwhals`) |
+| Data | `python scripts/download_data.py` | `Saved 17379 rows to ...\data\raw\hour.csv` |
+| Pipeline (to `run_check/`) | `$env:OPENBLAS_NUM_THREADS="1"; python train_evaluate.py --config config_check.json` | `Wrote results to run_check/ (default model: ridge)`, **19.25 s** (cold first run) |
+| Second-machine comparison | `python scripts/compare_runs.py run_check` | All 5 models agree to `≤ 8.64e-12` (Poisson `4.55e-12`), **0** interval endpoints changed, `default_model` and `selected` identical, max test MAE/RMSE diff `3.13e-13` (full output below) |
+| Pipeline (to `artifacts/`) | `$env:OPENBLAS_NUM_THREADS="1"; python train_evaluate.py --config config.json` | `Wrote results to artifacts/ (default model: ridge)`, **5.91 s** (warm run) |
+| Reproducibility diff | `git diff --ignore-cr-at-eol --stat` | 14 files changed in last floating-point digits / `train_seconds` (`data_audit.csv`, `count_distribution.csv`, `inputs.csv`, `baseline_table.csv`, `preprocessing.json`, `bayesian_posterior_cov.csv` unchanged) |
+| Checks | `$env:OPENBLAS_NUM_THREADS="1"; python -m pytest checks -W error::UserWarning -q` | **278 passed in 387.70 s** (0 failed, 0 skipped, 0 warnings) |
+| App | `python -m streamlit run app.py --server.headless true --server.port 8503` + HTTP probe `/_stcore/health` | `200 ok` |
+
+### Full output of `scripts/compare_runs.py run_check`
+
+```text
+Python 3.13.17 on Windows-11-10.0.26200-SP0, numpy 2.1.3, Intel64 Family 6 Model 181 Stepping 0, GenuineIntel
+   model  rows  max_raw_mean_diff  rows_with_endpoint_diff_over_1e-6
+baseline  5840       0.000000e+00                                  0
+   ridge  5840       1.136868e-12                                  0
+   lasso  5840       2.273737e-13                                  0
+ poisson  5840       4.547474e-12                                  0
+bayesian  5840       8.640200e-12                                  0
+default model equal: True
+selected penalties equal: True
+largest test MAE / RMSE difference: 3.126388037344441e-13
+```
+
+### Findings and notes
+
+1. **`OPENBLAS_NUM_THREADS=1` on a 14-thread hybrid Intel CPU:** without setting `OPENBLAS_NUM_THREADS=1`, OpenBLAS
+   multi-threading on this `Intel Core Ultra 5 225U` (14 logical processors) caused `Lasso(alpha=0.001)` coordinate
+   descent to take **> 60 s** per fit (making `test_test_period_changes_do_not_alter_frozen_parameters`, which runs the
+   full pipeline twice, exceed 3 minutes). With `OPENBLAS_NUM_THREADS=1`, the same `Lasso(alpha=0.001)` fit completed
+   in **0.953 s**, `test_leakage_and_missing.py` finished in **8.15 s**, and the warm full pipeline run took **5.91 s**.
+   This is a runtime/threading quirk of OpenBLAS on hybrid CPUs and did not affect numerical agreement (`max_raw_mean_diff`
+   `≤ 8.64e-12` against Ariel's committed `artifacts/`).
+2. **Post-fix Poisson cross-machine reproducibility confirmed:** on this second machine (`Python 3.13.17` vs. Ariel's
+   `Python 3.13.5`), Poisson's maximum `raw_mean` difference dropped from `0.0295` (35 endpoints shifted under L-BFGS)
+   to **`4.55e-12`** with **0** changed interval endpoints across all 5,840 validation + test rows.
+3. **Limitations:** 53 of 55 packages came from pip's local wheel cache on this computer (so install time is not
+   reported as a cold-network install), and `streamlit run app.py` was verified via headless HTTP health check
+   (`/_stcore/health` → `200 ok`) rather than repeating the manual browser click-through already recorded in §6.5.
 
 ---
 
