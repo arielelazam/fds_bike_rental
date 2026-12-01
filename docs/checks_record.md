@@ -152,6 +152,7 @@ model), `checks/test_compare_models.py` (download equals the displayed rows) and
   `artifacts/` unchanged afterwards.
 - **Checked on the video:** the assistant looked at one frame every 3 seconds (66 frames): values and captions readable, no
   error, no personal details.
+- **Watched in full:** Ariel, Or and Doron watched the video and went over the script (reported by Ariel, 2026-12-01).
 - **Found and fixed before the final take:** (1) the click on 08:00–08:59 landed below the visible part of the list, and the
   value was right only because it is the default; clicks are now checked. (2) The cursor covered digits. (3) Two captions were
   inaccurate: "saved files the app has loaded" (the models are loaded at the first forecast) and "everything shown comes from

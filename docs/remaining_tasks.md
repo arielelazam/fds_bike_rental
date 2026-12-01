@@ -16,7 +16,7 @@ account, in their own judgement; the assistant prepares and explains, it does no
 | --- | --- | --- | --- |
 | 1 | Correct three sentences in your PR #117, then tell Ariel it can be merged (about 10 min) | #117, `docs/checks_record.md`; the list below | **First: the report PR waits for it.** The measurements are fine; these sentences say more than the runs show |
 | 2 | Review the report PR that updates section **4.4** (yours) after the second-machine runs | the open PR `ariel/7.x-second-machine` | 4.4 says that the new solver was not run on a second machine, which is no longer true. Not merged before you approve the text |
-| 3 | Review #116 and the recording PR (watch the video, 3:16) | the PRs | They have no review yet |
+| 3 | Review #116 and #118 (the recording: you have already watched it and gone over the script) | the PRs | They have no review on GitHub yet |
 
 The three sentences of task 1:
 
@@ -41,10 +41,9 @@ number of threads; only a run as installed shows what the machine itself changes
 
 | # | Task | Where exactly | Done |
 | --- | --- | --- | --- |
-| 1 | Watch the whole recording once | `reports/demo_recording.mp4` | any remark means one new run of `scripts/record_demo.py` |
-| 2 | Merge #117 and the report PR after Doron's approval | | |
-| 3 | Book and lead the team session | below | |
-| 4 | After the session: rebuild the PDF if anything changed, close the issues, tag `v1.0`, give the assessors access, submit. At the tag, check that the recording still shows the submitted code ([recording_script.md](recording_script.md), *Recording again*) | | submitted by 2026-12-17 |
+| 1 | Merge #117 and the report PR after Doron's approval | | |
+| 2 | Book and lead the team session | below | |
+| 3 | After the session: rebuild the PDF if anything changed, close the issues, tag `v1.0`, give the assessors access, submit. At the tag, check that the recording still shows the submitted code ([recording_script.md](recording_script.md), *Recording again*) | | submitted by 2026-12-17 |
 
 ## All three: the team session, before the tag (proposed 8–12 December)
 
@@ -57,7 +56,7 @@ something the assistant wrote is a real `ai_log.md` record: write it when it hap
 | Or | chapters 1, 3 and 4 against `artifacts/`, on your own computer |
 | Doron | chapters 1 and 2.1–2.3 |
 | Ariel | 2.4–2.6, chapters 3 and 4, and the four screens of the app against the report |
-| Together | the recording; [requirements_traceability.md](requirements_traceability.md) row by row against the assignment PDF; the open question below; closing the 42 open issues (each owner confirms their own) |
+| Together | [requirements_traceability.md](requirements_traceability.md) row by row against the assignment PDF; the open question below; closing the 42 open issues (each owner confirms their own) |
 
 **Open question for the session.** In every model the smallest tested penalty was selected (2.5).
 `python scripts/penalty_sensitivity.py` (validation only) shows that smaller ones would gain less than 0.003 MAE in any

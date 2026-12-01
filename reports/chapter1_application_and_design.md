@@ -208,5 +208,6 @@ where needed, and approved it before submission; `ai_log.md` entry 11 records on
 AI-drafted hypothesis that named outside events was removed from section 2.1.
 
 The screen recording was made by a script that operates the real app (`scripts/record_demo.py`, written with the
-assistant). The cursor, the captions and three cards were added to the picture; the script compares the values on screen
-with the saved files while recording.
+assistant), under the team's close supervision: the team decided what it shows and how the values on screen are checked
+against the saved files, went over the script, and watched the whole video before submission. The cursor, the captions
+and three cards were added to the picture.
