@@ -139,3 +139,63 @@ Reveal only after a click, any change clears forecast and reveal, saved values f
 selectable), `checks/test_runtime_forecast.py` (runtime forecast equals `predictions.csv` for every test hour and
 model), `checks/test_compare_models.py` (download equals the displayed rows) and `checks/test_inspect_screen.py`
 (screen 4).
+
+---
+
+## 7.6 Screen recording (2026-12-01)
+
+- **What:** `scripts/record_demo.py` on a clean clone of `main` at `e87459f`, on Ariel's computer (Windows 11, Python 3.13.5,
+  Chrome, ffmpeg 8.0.1). Result: `reports/demo_recording.mp4`, 196.1 s, 8,458,556 bytes, 1920×1080, 30 frames per second.
+- **Checked while recording:** 82 checks passed: values on screen against `artifacts/`, no exception or warning on screen,
+  nothing shown before **Forecast** and no count before **Reveal**, the result cleared after a model change, every click on
+  its target, and the downloaded CSV equal to the 168 saved rows (`check_exact=True`). No browser console error.
+  `artifacts/` unchanged afterwards.
+- **Checked on the video:** the assistant looked at one frame every 3 seconds (66 frames): values and captions readable, no
+  error, no personal details.
+- **Found and fixed before the final take:** (1) the click on 08:00–08:59 landed below the visible part of the list, and the
+  value was right only because it is the default; clicks are now checked. (2) The cursor covered digits. (3) Two captions were
+  inaccurate: "saved files the app has loaded" (the models are loaded at the first forecast) and "everything shown comes from
+  `artifacts/`" (inputs are looked up in `hour.csv`).
+- **Seen in the app, not changed:** with the Bayesian model the bars of the coverage plot cover its "nominal 80%" label.
+- **Repeat:** the script was run once more from `scripts/` in a second working copy: 82 checks passed. That video was not kept.
+
+---
+
+## Number of BLAS threads, and Or's run (2026-11-30 and 2026-12-01)
+
+- **Or's machine (2026-11-30, reported in Or's reviews of #99 and #100):** AMD Ryzen 7 7700X, Windows 11 10.0.26300, Python
+  3.13.17, the machine on which Poisson had differed by 0.0295 before the solver fix. `scripts/compare_runs.py`: Poisson
+  3.2e-12, at most 8e-12 for any model, 0 endpoints changed, default model and penalties equal. The reviews do not give
+  the number of threads or the full output.
+- **Ariel's computer (2026-12-01, `e87459f`, 4 cores / 8 threads, Python 3.13.5), run by the assistant:** the pipeline into
+  a scratch folder and `compare_runs.py`, once as installed and once with `OPENBLAS_NUM_THREADS=1`:
+
+| Model | Largest `raw_mean` difference, as installed (8 threads) | With `OPENBLAS_NUM_THREADS=1` |
+| --- | ---: | ---: |
+| baseline | 0 | 0 |
+| ridge | 0 | 1.136868e-12 |
+| lasso | 0 | 2.273737e-13 |
+| poisson | 0 | 4.547474e-12 |
+| bayesian | 0 | 8.640200e-12 |
+
+- No endpoint changed in either run, and the default model and the penalties are equal. Times: 7.6 s as installed, 6.9 s with one
+  thread. One `Lasso(alpha=0.001)` fit: 0.88 s and 1.19 s as installed, 0.29 s and 0.35 s with one thread (two measurements each).
+- **What follows:** the number of threads alone changes the last digits, without any change of machine.
+
+---
+
+## The reviews of 2026-11-30, recomputed (2026-12-01)
+
+The assistant recomputed numbers stated in Doron's and Or's reviews, on Ariel's computer at `e87459f` (scratch script):
+
+| Review | Claim | Recomputed |
+| --- | --- | --- |
+| #99 (Or) | newton-cholesky: 7–8 iterations, no warning, for every α; reversed rows: lbfgs 1.6e-2, Newton 4.3e-12 | 7–8, no warning; 1.5e-2 and 3.6e-12 (another computer) |
+| #100 (Or), #101 (Doron) | only Poisson changed; 0.0239; 35 endpoints in 34 rows, one count each; widths at most 0.0132; no coverage value | the same |
+| #102 (Or) | the check passes on a copy of `artifacts/`, and fails for a coefficient +1e-6 and for a mean +1e-3 | the same; 0.4947 and 1.0914 also agree |
+| #103 (Or) | `known_at_issue_time` returns 169 rows, the last with `holiday` and `workingday` only; linear models within 0.0246 | the same |
+| #109 (Doron) | Poisson coverage at 09:00 (7.9%) below 08:00 (8.6%); overflow share 202 / 2,208 = 9.1486% | the same |
+| #110 (Doron) | 42 qualified and 112 bare check names, none missing | the same |
+| #115 (Doron) | the gains of `penalty_sensitivity.py`, and the coverage shortfalls 7.7 and 11.4 points | the same |
+
+Not recomputed: run times, what was read by eye, and the runs on Doron's and Or's computers.

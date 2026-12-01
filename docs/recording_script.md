@@ -1,94 +1,54 @@
-# Screen recording: script (task 7.6)
+# Screen recording (task 7.6)
 
 PDF p.25 §3: "Include an approximately three-minute recording showing a forecast and revealed count, the
 input/source-time table, model comparison, one error inspection and a CSV download. It should demonstrate the
 submitted app running with its saved models/results."
 
-**Record only after the final code and `artifacts/` are on `main`**, so the recording shows the submitted app. The
-values below come from `artifacts/` after the Poisson exact-solver regeneration. If a value on screen differs, say
-what the screen shows and tell the team, because the report quotes the same values.
+**The recording:** [reports/demo_recording.mp4](../reports/demo_recording.mp4), 3:16, 1920×1080, 8.5 MB, no sound.
+Recorded on 2026-12-01 from `main` at `e87459f`; committed at Ariel's decision.
 
-## Before recording (not filmed)
+## How it was made
 
-1. `git pull` on `main`, then `.venv\Scripts\python -m streamlit run app.py`. If Streamlit asks for an email
-   address, press Enter.
-2. Browser zoom 90%, full window, no other tabs.
-3. Recorder: Win+Alt+R (Xbox Game Bar) records the browser window; OBS can also show the terminal. 1080p.
-4. Do one rehearsal and time it. Target: about 3 minutes.
+[scripts/record_demo.py](../scripts/record_demo.py) starts `streamlit run app.py` with the saved `artifacts/` and operates
+the real app in headless Chrome, with real mouse movements and clicks, in real time. It records what Chrome draws. Added to
+the picture: the cursor, captions in a bar below the app, and three cards (opening, the downloaded CSV as text, closing).
+Headless Chrome has no window frame, so no browser bar is seen.
 
-## Script
+- Every measured number in a caption is read from `artifacts/` (`float_precision="round_trip"`), never typed in.
+- Before it continues, the script checks that the app shows the saved value, that no warning or exception is on
+  screen, and that each click lands on its target. The downloaded CSV must equal the saved rows exactly. The first
+  failed check stops the recording: 82 checks passed in this one.
+- It stops if `app.py`, the model code, `config.json` or `artifacts/` differ from the commit, before or (for `artifacts/`)
+  after the recording.
 
-Spoken text is in quotes. Each part names the PDF requirement it covers.
+## What it shows
 
-### 0:00–0:15 · Opening
+| Time | On screen | p.25 §3 |
+| --- | --- | --- |
+| 0:00 | Opening card; the saved files the app found | saved models/results |
+| 0:14 | 2012-08-01 08:00, Ridge: forecast 664.38, intervals Unavailable | forecast |
+| 0:41 | Inputs used, with the source time of each input; the forecast agrees with `predictions.csv` | input/source-time table |
+| 1:04 | Reveal: recorded count 681, signed error +16.62 | revealed count |
+| 1:16 | Changing to the Bayesian model clears the result; 664.37, intervals, three variances | |
+| 1:39 | Validation and test scores of the five models, Poisson score, actual vs predicted | model comparison |
+| 2:16 | 168 displayed rows downloaded, and the file as text | CSV download |
+| 2:27 | Bayesian 80% interval coverage, 72.3% | |
+| 2:44 | Largest error: 2012-10-02 08:00, recorded 134, forecast 547.80, and its inputs | error inspection |
 
-Screen: the terminal with the command, then the app opening.
+No cause is named for the error: PDF p.21 forbids inventing events, and the screen shows only what the model received.
 
-> "This is our Bike-Rental Forecast Dashboard, running from the submitted repository with `streamlit run app.py`.
-> It loads the saved models and results and never retrains."
+## Recording again
 
-### 0:15–1:15 · Forecast one hour (forecast and revealed count; input/source-time table)
+Needed only if `app.py`, the model code or `artifacts/` change after `e87459f`. Check with
+`git diff --stat e87459f -- app.py data.py features.py models.py train_evaluate.py artifacts`.
 
-1. Sidebar: **Forecast one hour**. Test date **2012-08-01**, Hour **08:00–08:59**, Model **Ridge regression**,
-   then **Forecast**.
-   > "I pick the first of August 2012 at 8 a.m. and the default model, Ridge. The forecast is 664.38 rentals. Ridge
-   > has no predictive distribution, so its intervals are marked Unavailable."
-2. Scroll to **Inputs used**.
-   > "Every input comes with its source time: 487 rentals at 7 a.m., 760 at the same hour yesterday, 788 a week
-   > earlier, and the 7 a.m. weather. Nothing from the 8 a.m. hour itself is used. The caption confirms that this
-   > forecast equals the saved one in predictions.csv."
-3. Press **Reveal actual count**.
-   > "Only now the recorded count is revealed: 681. The error is plus 16.62, so Ridge under-forecast this hour by
-   > about 17."
-4. Change Model to **Bayesian linear regression** (the forecast and the revealed count disappear), then
-   **Forecast**.
-   > "Changing the model clears the previous result. The Bayesian model gives 664.37, with an 80% interval from
-   > 602.04 to 726.69, and shows its three variance parts: noise, coefficient uncertainty and the total."
+It needs Windows, Chrome, ffmpeg on the PATH, the project's `.venv` and `data/raw/hour.csv` (README), and a clean checkout:
 
-### 1:15–2:00 · Compare models (model comparison; CSV download)
+```powershell
+py -3.13 -m venv .venv_record
+.venv_record\Scripts\python -m pip install playwright==1.65.2 pandas==2.2.3 numpy==2.1.3
+.venv_record\Scripts\python scripts/record_demo.py --out recording_out
+```
 
-1. Sidebar: **Compare models**, section **1 · Model selection on validation, then the full test period**.
-   > "All five models on the 3,632 test hours. Ridge, Lasso and Bayesian reach a test MAE of about 49, against 116
-   > for the seasonal baseline and 87 for Poisson. The default was chosen on validation and frozen before the test
-   > period."
-2. Section **3 · Actual vs predicted**: Model Ridge, dates **2012-08-01 to 2012-08-07**.
-   > "Here are the forecasts against the recorded counts for the first test week."
-3. Press **Download displayed forecasts (CSV)** and open the file briefly.
-   > "The download contains exactly the 168 displayed rows."
-
-### 2:00–2:45 · Inspect model behaviour (one error inspection)
-
-1. Sidebar: **Inspect model behaviour**, tab **Largest errors**. The first row is shown.
-   > "These are the default model's ten largest test errors. The largest is the 2nd of October 2012 at 8 a.m.:
-   > 134 rentals were recorded, Ridge forecast 547.80, an error of minus 413.80."
-2. Show the hour's input table.
-   > "Its inputs show a normal working-day morning: 260 rentals at 7 a.m., 784 at 8 a.m. the day before and 805 a
-   > week earlier, so the model expected a normal peak. The data do not
-   > tell us why so few bikes were rented, so we treat any cause as a hypothesis. Chapter 4 of our report discusses
-   > it."
-3. If there is time, 10 seconds on the **Interval coverage** tab:
-   > "Interval coverage shows how often the 80% and 95% intervals actually contained the outcome."
-
-### 2:45–3:00 · Closing
-
-> "Everything shown comes from saved models and results, and the report explains the methods and these results in
-> detail. Thank you."
-
-## After recording
-
-- Upload to YouTube (unlisted) or Google Drive with "anyone with the link can view". Do not commit the video:
-  `.gitignore` excludes `*.mp4` and other video files.
-- Put the link in `README.md` under the deliverables, next to the report.
-- Do not improvise a cause for the largest error (for example rain). PDF p.21 forbids inventing events, and the
-  wording above keeps to what the data show.
-
-## Where the values come from
-
-| Value | Source |
-| --- | --- |
-| Ridge 664.377497, Bayesian 664.366097, 80% [602.04, 726.69], actual 681 | `artifacts/predictions.csv`, 2012-08-01 08:00 |
-| Inputs 487 / 760 / 788 and their source times | `artifacts/inputs.csv`; PDF p.15 |
-| Test MAE: Ridge 48.96, Lasso 48.96, Bayesian 48.96, baseline 115.82, Poisson 86.63 | `artifacts/metrics.csv` |
-| 168 rows for 2012-08-01 to 2012-08-07 | `artifacts/predictions.csv` (Ridge, test); `docs/checks_record.md` §6.5 |
-| Largest Ridge error: 2012-10-02 08:00, actual 134, forecast 547.795885, error −413.795885 | `artifacts/predictions.csv` |
-| Its inputs: 260 at 07:00, 784 a day earlier, 805 a week earlier (training mean for 07:00 on working days: 231.38) | `artifacts/inputs.csv`; `artifacts/models/baseline_table.csv` |
+The result is `recording_out/demo.mp4`, with `captions.srt` and `record_log.json` (every check). A run takes about 4
+minutes. Watch the whole video before replacing the committed one, and update the times in the table above.
