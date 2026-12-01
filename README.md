@@ -58,6 +58,10 @@ streamlit run app.py
   On the same machine the rerun reproduces the committed files exactly, except the measured `train_seconds`; on
   another machine the last floating-point digits may differ (compare with `git diff --ignore-cr-at-eol`; see
   [docs/checks_record.md](docs/checks_record.md)).
+- **If `train_evaluate.py` takes minutes,** run it and the checks with one BLAS thread: `$env:OPENBLAS_NUM_THREADS = "1"` in
+  PowerShell, `export OPENBLAS_NUM_THREADS=1` on macOS / Linux. On one team computer (Intel Core Ultra 5 225U) a single Lasso
+  fit took over 60 s without it and 0.95 s with it. It changes only the last floating-point digits (below 1e-11 in the
+  forecasts, measured in [docs/checks_record.md](docs/checks_record.md)).
 - `pytest checks` should end with **0 failed and 0 skipped**. It takes about 4 minutes; the number of checks and
   the latest recorded run are in [docs/checks_record.md](docs/checks_record.md).
 - On its first run, Streamlit asks for an email address. Press Enter to skip. The app opens at
@@ -218,7 +222,9 @@ https://doi.org/10.24432/C5W894
 
 - Report: [reports/report.pdf](reports/report.pdf), built from the chapter files in [reports/](reports/) (see
   *Building the report* below)
-- Screen recording: _(link added after recording; script: [docs/recording_script.md](docs/recording_script.md))_
+- Screen recording: [reports/demo_recording.mp4](reports/demo_recording.mp4) (3:16, no sound, English captions). A script
+  operated the real app with the saved `artifacts/`; the cursor, the captions and three cards were added. How it was made
+  and checked, and what it shows when: [docs/recording_script.md](docs/recording_script.md)
 - AI usage log: [ai_log.md](ai_log.md)
 - Saved results: [artifacts/](artifacts/) (predictions, metrics, validation results, audit, inputs) and the frozen
   configuration [artifacts/config.json](artifacts/config.json)

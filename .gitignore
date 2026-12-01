@@ -115,12 +115,16 @@ reports/figures/*
 # intermediate page that scripts/build_report.py prints to report.pdf
 reports/report.html
 
-# ---------- Media (screen recording is linked, not committed) ----------
+# ---------- Media (only the submitted screen recording is committed) ----------
 *.mp4
 *.mov
 *.avi
 *.mkv
 *.gif
+!reports/demo_recording.mp4
+# environment and output of scripts/record_demo.py
+.venv_record/
+recording_out/
 
 # ---------- Logs / temp ----------
 *.log
