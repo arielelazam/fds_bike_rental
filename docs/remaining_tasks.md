@@ -35,15 +35,17 @@ number of threads; only a run as installed shows what the machine itself changes
 | # | Task | Where exactly | Why, and what counts as done |
 | --- | --- | --- | --- |
 | 1 | Send the full output of `compare_runs.py` from 2026-11-30, and whether `OPENBLAS_NUM_THREADS` was set | to Ariel, or a PR to `checks_record.md` | Your review gives 3.2e-12, but not the whole output |
-| 2 | Read 2.1–2.3 (your sections) once more in the final PDF | `reports/report.pdf`, pages 8–10 | Text unchanged since #66; only the layout changed |
+| 2 | Close your two change requests | #77, #78 | GitHub still shows "changes requested"; the fixes are #99, #100 and #102, which you approved on 2026-11-30 |
+| 3 | Read 2.1–2.3 (your sections) once more in the final PDF | `reports/report.pdf`, pages 8–10 | Text unchanged since #66; only the layout changed |
 
 ## Ariel
 
 | # | Task | Where exactly | Done |
 | --- | --- | --- | --- |
 | 1 | Merge #117 and the report PR after Doron's approval | | |
-| 2 | Book and lead the team session | below | |
-| 3 | After the session: rebuild the PDF if anything changed, close the issues, tag `v1.0`, give the assessors access, submit. At the tag, check that the recording still shows the submitted code ([recording_script.md](recording_script.md), *Recording again*) | | submitted by 2026-12-17 |
+| 2 | Find out the assessors' GitHub user names (the repository is private) | the course instructions | needed before the submission |
+| 3 | Book and lead the team session | below | |
+| 4 | After the session: rebuild the PDF if anything changed, close the issues, tag `v1.0`, give the assessors access, submit. At the tag, check that the recording still shows the submitted code ([recording_script.md](recording_script.md), *Recording again*) | | submitted by 2026-12-17 |
 
 ## All three: the team session, before the tag (proposed 8–12 December)
 
