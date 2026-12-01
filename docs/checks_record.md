@@ -86,10 +86,11 @@ The 6.4 run above used Ariel's computer, so it showed reproducibility on one mac
   `git diff --ignore-cr-at-eol --stat` against the regenerated files listed only `metrics.csv`. Correction: an earlier
   version of this record said that four runs of 2026-11-28 were identical, but every file had been compared only for
   two of them.
-- **Not yet done:** a rerun on a second machine after the fix. Until then, cross-machine agreement for Poisson is
+- **Not yet done on 2026-11-29:** a rerun on a second machine after the fix. Until then, cross-machine agreement for Poisson is
   expected from the row-order test above (3e-12, on one computer), not measured.
-  *(Update 2026-11-30: completed on Doron's machine below — Poisson max `raw_mean` difference `4.55e-12`, 0 changed
-  endpoints across all 5,840 rows.)*
+  *(Update 2026-11-30 / 2026-12-02: completed on Doron's machine below — Poisson max `raw_mean` difference `4.55e-12`,
+  0 changed endpoints across all 5,840 rows, both with `OPENBLAS_NUM_THREADS=1` and as installed; see also Or's
+  2026-11-30 run in `Number of BLAS threads, and Or's run` below.)*
 - **How to compare:** files written on Windows have CRLF line endings, so compare with `git diff --ignore-cr-at-eol`
   or `diff --strip-trailing-cr` (finding 2 of the same review).
 
@@ -119,7 +120,7 @@ The 6.4 run above used Ariel's computer, so it showed reproducibility on one mac
 | Checks | `$env:OPENBLAS_NUM_THREADS="1"; python -m pytest checks -W error::UserWarning -q` | **278 passed in 387.70 s** (0 failed, 0 skipped, 0 warnings) |
 | App | `python -m streamlit run app.py --server.headless true --server.port 8503` + HTTP probe `/_stcore/health` | `200 ok` |
 
-### Full output of `scripts/compare_runs.py run_check`
+### Full output of `scripts/compare_runs.py run_check` (`OPENBLAS_NUM_THREADS=1`, 2026-11-30)
 
 ```text
 Python 3.13.17 on Windows-11-10.0.26200-SP0, numpy 2.1.3, Intel64 Family 6 Model 181 Stepping 0, GenuineIntel
@@ -134,18 +135,47 @@ selected penalties equal: True
 largest test MAE / RMSE difference: 3.126388037344441e-13
 ```
 
+### Follow-up run as installed (without `OPENBLAS_NUM_THREADS`, 2026-12-02)
+
+To separate the effect of this machine from setting `OPENBLAS_NUM_THREADS=1` (since a one-thread run on Ariel's
+computer reproduced the five `max_raw_mean_diff` values above digit for digit; see *Number of BLAS threads, and
+Or's run* below), `train_evaluate.py` was rerun once on this computer without `OPENBLAS_NUM_THREADS` into a scratch
+output directory (code unchanged from `e87459f`, leaving `artifacts/` untouched). Wall-clock time: **137.97 s**
+(with the single selected `Lasso(alpha=0.001)` fit taking `87.74 s` in `metrics.csv`, `train_seconds`), zero warnings.
+
+```text
+Python 3.13.17 on Windows-11-10.0.26200-SP0, numpy 2.1.3, Intel64 Family 6 Model 181 Stepping 0, GenuineIntel
+   model  rows  max_raw_mean_diff  rows_with_endpoint_diff_over_1e-6
+baseline  5840       0.000000e+00                                  0
+   ridge  5840       1.136868e-12                                  0
+   lasso  5840       2.273737e-13                                  0
+ poisson  5840       4.547474e-12                                  0
+bayesian  5840       8.640200e-12                                  0
+default model equal: True
+selected penalties equal: True
+largest test MAE / RMSE difference: 2.2737367544323206e-13
+```
+
 ### Findings and notes
 
-1. **`OPENBLAS_NUM_THREADS=1` on a 14-thread hybrid Intel CPU:** without setting `OPENBLAS_NUM_THREADS=1`, OpenBLAS
-   multi-threading on this `Intel Core Ultra 5 225U` (14 logical processors) caused `Lasso(alpha=0.001)` coordinate
-   descent to take **> 60 s** per fit (making `test_test_period_changes_do_not_alter_frozen_parameters`, which runs the
-   full pipeline twice, exceed 3 minutes). With `OPENBLAS_NUM_THREADS=1`, the same `Lasso(alpha=0.001)` fit completed
-   in **0.953 s**, `test_leakage_and_missing.py` finished in **8.15 s**, and the warm full pipeline run took **5.91 s**.
-   This is a runtime/threading quirk of OpenBLAS on hybrid CPUs and did not affect numerical agreement (`max_raw_mean_diff`
-   `≤ 8.64e-12` against Ariel's committed `artifacts/`).
-2. **Post-fix Poisson cross-machine reproducibility confirmed:** on this second machine (`Python 3.13.17` vs. Ariel's
-   `Python 3.13.5`), Poisson's maximum `raw_mean` difference dropped from `0.0295` (35 endpoints shifted under L-BFGS)
-   to **`4.55e-12`** with **0** changed interval endpoints across all 5,840 validation + test rows.
+1. **`OPENBLAS_NUM_THREADS=1` runtime effect on this CPU:** without setting `OPENBLAS_NUM_THREADS=1`, OpenBLAS
+   multi-threading on this `Intel Core Ultra 5 225U` (14 logical processors) made `Lasso(alpha=0.001)` coordinate
+   descent take **> 60 s** per fit (`87.74 s` in the as-installed follow-up run above, `137.97 s` total pipeline
+   wall time; and `test_test_period_changes_do_not_alter_frozen_parameters`, which runs the full pipeline twice,
+   exceeded 3 minutes). With `OPENBLAS_NUM_THREADS=1`, a standalone `Lasso(alpha=0.001)` fit completed in
+   **0.953 s**, `test_leakage_and_missing.py` finished in **8.15 s**, and the warm full pipeline run took
+   **5.91 s**. That the hybrid CPU architecture causes the slowdown is a **hypothesis** (not isolated by a
+   hardware counter or thread-pinning test). For the numerical effect of the BLAS thread count itself, see the
+   controlled one-computer comparison in *Number of BLAS threads, and Or's run* below: setting
+   `OPENBLAS_NUM_THREADS=1` on Ariel's 8-thread computer reproduced the same five `max_raw_mean_diff` values
+   (`≤ 8.64e-12`), and the as-installed follow-up run on this computer gave the same five `max_raw_mean_diff`
+   values (`≤ 8.64e-12`, test MAE/RMSE diff `2.27e-13`, 0 changed endpoints).
+2. **Post-fix Poisson cross-machine reproducibility confirmed:** before the Newton solver fix, Or's computer
+   (`AMD Ryzen 7 7700X`) had measured a Poisson `raw_mean` difference of `0.0295` (35 endpoints shifted under
+   L-BFGS). After the fix, on this second machine (`Python 3.13.17` vs. Ariel's `Python 3.13.5`), Poisson's
+   maximum `raw_mean` difference against Ariel's committed `artifacts/` was **`4.55e-12`** (`4.547474e-12`) with
+   **0** changed interval endpoints across all 5,840 validation + test rows — both with `OPENBLAS_NUM_THREADS=1`
+   and as installed.
 3. **Limitations:** 53 of 55 packages came from pip's local wheel cache on this computer (so install time is not
    reported as a cold-network install), and `streamlit run app.py` was verified via headless HTTP health check
    (`/_stcore/health` → `200 ok`) rather than repeating the manual browser click-through already recorded in §6.5.
