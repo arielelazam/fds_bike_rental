@@ -43,9 +43,9 @@ number of threads; only a run as installed shows what the machine itself changes
 | # | Task | Where exactly | Done |
 | --- | --- | --- | --- |
 | 1 | Merge #117 and the report PR after Doron's approval | | |
-| 2 | Find out the assessors' GitHub user names (the repository is private) | the course instructions | needed before the submission |
+| 2 | Agree with the lecturer how to open the repository (it is private): a GitHub user name to invite, or another way | the lecturer | PDF p.25 §1 asks for assessor access; the work is submitted to the lecturer |
 | 3 | Book and lead the team session | below | |
-| 4 | After the session: rebuild the PDF if anything changed, close the issues, tag `v1.0`, give the assessors access, submit. At the tag, check that the recording still shows the submitted code ([recording_script.md](recording_script.md), *Recording again*) | | submitted by 2026-12-17 |
+| 4 | After the session: rebuild the PDF if anything changed, close the issues, tag `v1.0`, give the lecturer access, submit. At the tag, check that the recording still shows the submitted code ([recording_script.md](recording_script.md), *Recording again*) | | submitted by 2026-12-17 |
 
 ## All three: the team session, before the tag (proposed 8–12 December)
 
