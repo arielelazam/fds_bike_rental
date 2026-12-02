@@ -235,9 +235,10 @@ cross-machine section). The linear models agreed to within 1e-11, but Poisson fo
 because the default `PoissonRegressor` solver stops before the minimum at a point that depends on the
 floating-point summation order. Refitting the training rows in shuffled orders on one computer reproduced the effect
 (0.025); with an exact Newton solver the same test gives 3e-12. `artifacts/` was regenerated with that solver: apart
-from training times only Poisson results changed, no forecast by more than 0.024, and no selection changed. The
-pipeline has not yet been rerun on a second machine with the new solver, so the 3e-12 is a row-order result on one
-computer, not a cross-machine measurement.
+from training times only Poisson results changed, no forecast by more than 0.024, and no selection changed. With
+this solver, runs on two other computers (2026-11-30, same record) agreed with `artifacts/` to within 5e-12 for Poisson
+and 1e-11 for the other models, with no interval endpoint, default model or penalty changed. The number of BLAS threads
+alone, on one computer, moves forecasts by up to 9e-12.
 
 The manual browser check (`docs/checks_record.md` §6.5, PDF p.23 §4) repeated the chapter 1 replay, switched to the
 Bayesian model, opened a large error (2012-09-25 17:00), downloaded the 168 displayed rows, and got a clear message

@@ -58,6 +58,9 @@ streamlit run app.py
   On the same machine the rerun reproduces the committed files exactly, except the measured `train_seconds`; on
   another machine the last floating-point digits may differ (compare with `git diff --ignore-cr-at-eol`; see
   [docs/checks_record.md](docs/checks_record.md)).
+- The training time in `metrics.csv` (`train_seconds`) is the wall-clock time to fit the Preprocessor on the training hours plus
+  the selected configuration of the model; it excludes data loading, feature construction, the other candidates and prediction
+  ([docs/outputs.md](docs/outputs.md)).
 - **If `train_evaluate.py` takes minutes,** run it and the checks with one BLAS thread: `$env:OPENBLAS_NUM_THREADS = "1"` in
   PowerShell, `export OPENBLAS_NUM_THREADS=1` on macOS / Linux. On one team computer (Intel Core Ultra 5 225U) a single Lasso
   fit took over 60 s without it and 0.95 s with it. It changes only the last floating-point digits (below 1e-11 in the
@@ -244,6 +247,9 @@ The report is written as Markdown chapters in `reports/` and assembled into `rep
 python scripts/make_figures.py      # the five figures, from artifacts/ only (a few seconds)
 python scripts/build_report.py      # joins the chapters, typesets formulas, prints reports/report.pdf (about 3 s)
 ```
+
+The figures are generated from `artifacts/` and not committed, so the image links in `reports/chapter3_results.md` work only
+after `make_figures.py`; on GitHub they look broken. The PDF contains all five.
 
 `build_report.py` prints with a locally installed Chrome or Edge in headless mode and loads the formula typesetter
 (KaTeX) from a CDN, so it needs a network connection. `--html-only` writes `reports/report.html` without printing.

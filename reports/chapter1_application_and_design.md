@@ -204,5 +204,10 @@ The report was written with the same assistant's help in drafting and editing th
 team's decisions and checks: the methods and settings, the design choices, which results to report and how to read
 them. Numbers come from the saved results in `artifacts/`, from the raw data file or a named script, or from a
 record the text cites (`docs/checks_record.md`, `ai_log.md`). The owner of each section reviewed it, corrected it
-where needed, and approved it before it was merged; `ai_log.md` entry 11 records one such correction, where an
+where needed, and approved it before submission; `ai_log.md` entry 11 records one such correction, where an
 AI-drafted hypothesis that named outside events was removed from section 2.1.
+
+The screen recording was made by a script that operates the real app (`scripts/record_demo.py`, written with the
+assistant), under the team's close supervision: the team decided what it shows and how the values on screen are checked
+against the saved files, went over the script, and watched the whole video before submission. The cursor, the captions
+and three cards were added to the picture.
