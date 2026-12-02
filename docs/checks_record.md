@@ -289,3 +289,21 @@ The assistant recomputed numbers stated in Doron's and Or's reviews, on Ariel's 
 | #115 (Doron) | the gains of `penalty_sensitivity.py`, and the coverage shortfalls 7.7 and 11.4 points | the same |
 
 Not recomputed: run times, what was read by eye, and the runs on Doron's and Or's computers.
+
+---
+
+## Team review session and final check (2026-12-02)
+
+- **Session (reported by Ariel):** Ariel, Or and Doron each checked chapters they did not write, following the lists in
+  `docs/remaining_tasks.md` (Or: 1, 3, 4; Doron: 1, 2.1–2.3; Ariel: 2.4–2.6, 3, 4 and the four screens). All chapters were
+  approved; no correction was needed, so `reports/report.pdf` was not rebuilt.
+- **Decision on the penalty grids:** kept as they are. Every selected penalty is the smallest tested one, but
+  `scripts/penalty_sensitivity.py` (validation only) shows that smaller penalties would lower validation MAE by less than
+  0.003 in every model, and Ridge stays the lowest. Extending the grids would change the artifacts, the report and the
+  recording for no measurable gain. No test number was used.
+- **Final check, by the assistant on Ariel's computer:** a new `git clone` of `main` at `e3d396a`, a new `.venv`, only the
+  README commands. `download_data.py`: 17,379 rows. `train_evaluate.py`: 16.7 s, and `git diff --ignore-cr-at-eol --stat`
+  listed only `artifacts/metrics.csv` (`train_seconds`). `python -m pytest checks -W error::UserWarning` → 278 passed in
+  252.42 s, 0 failed, 0 skipped. `streamlit run app.py` answered `/_stcore/health` with 200. `ruff check .` → All checks passed!
+- **The recording still shows the submitted code:** `git diff --stat e87459f -- app.py data.py features.py models.py
+  metrics.py train_evaluate.py config.json artifacts requirements.txt constraints.txt` is empty.
