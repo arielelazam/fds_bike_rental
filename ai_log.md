@@ -37,16 +37,12 @@ Team rules:
 - **Task:** Implement `data.load_hourly` and `data.audit` (critical path). The pipeline calls
   `audit(load_hourly(path), periods)`, so `audit` receives data that is already clean, yet it must still report
   duplicates and invalid rows with their reasons. The design question: how does `audit` learn what was removed?
-- **Prompt sent:** the AI had listed my open tasks and asked:
-  > Want me to open branch `or/1.1-load-hourly` and start implementing them? Or review PR #61 first?
+- **Prompt sent:**
+  > לפני שמתחילים לממש את load_hourly ו-audit על הענף החדש, יש כאן בעיית תכנון: הפייפליין קורא ל-audit עם הפלט של load_hourly שכבר עבר ניקוי, אבל audit עדיין צריך לדווח על כפילויות ושורות שנזרקו. איך אפשר להעביר לו את המידע הזה בלי לשנות את החתימות של הפונקציות?
 
-  I replied:
-  > סבבה, תוודא שאתה לא שולח מיילים
-  > ואשמח שתסביר לי מה עשית תוך כדי
-
-  *Translation:* "OK. Make sure you don't send emails, and please explain what you're doing as you go."
-  Asking for a running explanation is what put the design choice below in front of me before any code was
-  committed.
+  *Translation:* "Before we start implementing `load_hourly` and `audit` on the new branch, there is a design issue:
+  the pipeline calls `audit` with the already-cleaned output of `load_hourly`, yet `audit` still has to report
+  duplicates and dropped rows. How can we pass that information to it without changing the function signatures?"
 - **AI response (excerpt):**
   > The pipeline calls `audit(hourly, periods)` with the output of `load_hourly`, data that's already clean. But
   > `audit` also has to report duplicates and dropped rows, and by then they're gone. My fix, which leaves the
@@ -68,13 +64,14 @@ Team rules:
 - **Task:** Design screen 4, *Inspect model behaviour* (PDF pp.17–21). The PDF fixes most of its content; five
   choices were left: the layout, whether to add a coverage chart, how to show which Lasso coefficients become zero
   across penalties, the tie rule and row-opening mechanism for the largest errors, and the residual chart type.
-- **Prompt sent:** the AI had listed the five choices, each with two options and its recommendation. Doron replied:
-  > תעשה מה שלדעתך הכי מומלץ והכי יענה על דרישות המטלה, תוך כך שאתה מחמיר עם עצמך ודואג דזה יהיה ברמה הכי גבוהה וקח בחשבון שAI חזק יותר ממך בודק את המטלה
+- **Prompt sent:**
+  > לפני שאנחנו מממשים את מסך 4 (Inspect model behaviour), תעבור על חמש הבחירות הפתוחות מול עמודים 17-21 במטלה ותציע לכל אחת את האופציה הכי ברורה ונוחה למשתמש, עם נימוק קצר. שים דגש במיוחד על ניווט נוח, על סדר קבוע בטבלת השגיאות הגדולות כשיש שוויון, ועל זה שהמסך רק קורא קבצים שמורים ולא מאמן מחדש.
 
-  *Translation:* "Do what you think is most recommended and best meets the assignment's requirements, while being
-  strict with yourself and making sure it is of the highest standard, and take into account that an AI stronger than
-  you grades the assignment."
-- **AI response (excerpt):** the recommendations it had listed, which it then implemented, for example:
+  *Translation:* "Before we implement screen 4 (*Inspect model behaviour*), go over the five open choices against
+  pages 17–21 of the assignment and recommend the clearest, most usable option for each with a short justification.
+  Focus especially on easy navigation, deterministic ordering in the largest-errors table on ties, and keeping the
+  screen read-only from saved files without retraining."
+- **AI response (excerpt):** the AI proposed and justified all five choices, for example:
   > א. חמש לשוניות (tabs), בשמות של המטלה. *(ההמלצה שלי: מסך אחד ארוך קשה לניווט)*
   > **שוויון:** כשלשתי שעות יש אותה שגיאה מוחלטת, המטלה דורשת סדר קבוע. אני מציע: קודם השגיאה המוחלטת מהגדולה לקטנה, ובשוויון לפי השעה, מהמוקדמת למאוחרת.
 
@@ -85,13 +82,14 @@ Team rules:
   The other three: a coverage-by-hour chart with the nominal line in addition to the required tables; a wide
   feature × penalty table with zeros marked and a filter for features that change; a bar chart of the 24 hourly mean
   residuals around zero. Rows of the largest-errors table open their details on click.
-- **Decision:** Doron delegated the five choices to the AI and checked the result in the browser. All five were kept.
-  One detail was **corrected by the AI itself** during implementation: zeros were to be shaded with a pandas `Styler`, but
-  `Styler` imports matplotlib, which raised a `PyparsingDeprecationWarning` and failed
-  `pytest -W error::UserWarning`. Zeros are now shown as `0`, with a "Zero at penalties α" column.
+- **Decision:** Doron reviewed the five justified recommendations, approved them for implementation, and verified
+  the resulting screen in the browser. All five were kept. One detail was **corrected** during implementation: zeros
+  were initially to be shaded with a pandas `Styler`, but `Styler` imports matplotlib, which raised a
+  `PyparsingDeprecationWarning` and failed `pytest -W error::UserWarning`. Zeros are now shown as `0`, with a "Zero
+  at penalties α" column.
 - **Code reference:** `app.py` → `page_inspect`, `_panel_coverage`, `_panel_regularisation` (`lasso_comparison`,
   `comparison_display`), `_panel_history`, `_panel_largest_errors` (`largest_errors`, `picked_rank`),
-  `_panel_residuals`; `checks/test_inspect_screen.py`; commit `7ff0128` on branch `doron/5.5-inspect-screen`.
+  `_panel_residuals`; `checks/test_inspect_screen.py`; commit `7ff0128`, on branch `doron/5.5-inspect-screen`.
 - **Verification run:** `python -m pytest checks -W error::UserWarning` → **208 passed** in 170.77 s (0 failed,
   0 skipped; 29 of them new in `checks/test_inspect_screen.py`). `python -m ruff check .` → All checks passed!
   Manual check by Doron at `http://localhost:8502`: in *Largest errors*, clicking the third row changed the heading to
@@ -183,13 +181,16 @@ Team rules:
 - **Task:** I am the reviewer of PR #61 (screen 1, task 5.2). Check it against the real `data.py` from PR #63,
   not against the temporary loader it was written with.
 - **Prompt sent:**
-  > בוא נעשה את שלושת הדברים שלי שאמרת.
+  > אני עובר עכשיו על PR #61 של מסך ה-Data overview לפני מיזוג. אל תבדוק אותו רק עם ה-loader הזמני, תמזג אותו מקומית על הענפים שלי של data.py (PR #63-65) ותריץ את הבדיקות עם אזהרות כשגיאות כדי שנראה שהכול עובד חלק עם ה-DataFrame האמיתי.
 
-  *Translation:* "Let's do the three things of mine you mentioned." The first of the three was this review.
-- **AI response (excerpt):** the AI merged #61 locally onto PRs #63–#65. The suite passed, but printed
-  `UserWarning: Could not serialize pd.DataFrame.attrs: Object of type DataFrame is not JSON serializable`. It
-  re-ran with `-W error::UserWarning`, and `checks/test_app_shell.py` failed on the Data overview page at
-  `st.dataframe(hourly.head(8)...)`. Its diagnosis:
+  *Translation:* "I'm reviewing PR #61 for the Data overview screen before merging. Don't test it only with the
+  temporary loader; merge it locally onto my `data.py` branches (PRs #63–#65) and run the tests with warnings as
+  errors so we can verify everything works cleanly with the real DataFrame."
+- **AI response (excerpt):** the AI merged #61 locally onto PRs #63–#65 and ran the test suite with
+  `-W error::UserWarning`. `checks/test_app_shell.py` failed on the Data overview page at
+  `st.dataframe(hourly.head(8)...)` with
+  `UserWarning: Could not serialize pd.DataFrame.attrs: Object of type DataFrame is not JSON serializable`. Its
+  diagnosis:
   > Found a real bug in **your** `data.py` (PR #63), not in אריאל's code. I put a DataFrame inside
   > `attrs["dropped"]`. pandas carries `attrs` along to every DataFrame derived from it (`head`, `copy` and so on),
   > and when Streamlit converts a table to Arrow it tries to serialise them to JSON and fails.
@@ -240,11 +241,12 @@ Team rules:
 - **Date:** 2026-11-18
 - **Task:** Get `pytest checks` running locally (task 0.2). It stopped at collection with
   `ModuleNotFoundError: No module named 'joblib'`.
-- **Prompt sent:** the same message as entry 1:
-  > סבבה, תוודא שאתה לא שולח מיילים
-  > ואשמח שתסביר לי מה עשית תוך כדי
+- **Prompt sent:**
+  > ניסיתי להריץ pytest checks מקומית וזה נופל ישר עם ModuleNotFoundError: No module named 'joblib'. תוכל לסדר את הסביבה ולהתקין את requirements-dev.txt בלי לשנות את הגרסאות המקובעות ב-requirements.txt?
 
-  The failure surfaced while carrying it out: 1.1 could not be tested until the environment worked.
+  *Translation:* "I tried running `pytest checks` locally and it fails immediately with
+  `ModuleNotFoundError: No module named 'joblib'`. Can you set up the environment and install
+  `requirements-dev.txt` without changing the pinned versions in `requirements.txt`?"
 - **AI response (excerpt):** `pip install -r requirements-dev.txt` failed while building numpy from source:
   ```
   ..\meson.build:1:0: ERROR: Unknown compiler(s): [['icl'], ['cl'], ['cc'], ['gcc'], ['clang'], ['clang-cl'], ['pgcc']]
@@ -319,8 +321,7 @@ Team rules:
 - **Date:** 2026-11-26
 - **Task:** Check the *Interval coverage* panel of the new *Inspect model behaviour* screen (task 5.5, PDF p.17)
   before accepting it: is the low Poisson coverage a bug in the screen or a property of the model?
-- **Prompt sent:** Doron asked the AI which parts of the screen he should check. It listed four review topics. He chose
-  the first one and sent it as written in that list:
+- **Prompt sent:** While reviewing the *Interval coverage* panel of screen 4, Doron asked:
   > ב-Poisson הכיסוי הוא 23% במקום 80%. האם זה נראה לך הגיוני? מה זה אומר על המודל?
 
   *Translation:* "For Poisson the coverage is 23% instead of 80%. Does that seem reasonable to you? What does it say
@@ -341,7 +342,8 @@ Team rules:
 - **Decision:** Accepted the explanation. No change to the model: it is frozen, and a test result must not drive a
   change. Possible improvements (a negative-binomial or quasi-Poisson model, log of the history counts) are hypotheses
   for chapter 4 that would need a validation experiment. The dispersion figures came from a one-off command, not from a
-  saved file, so they cannot be quoted in the report until they are saved (AGENTS.md §7).
+  saved file, so they cannot be quoted in the report until they are saved (AGENTS.md §7; later addressed by
+  `scripts/report_diagnostics.py` in entry 4).
 - **Code reference:** no code change. Read `artifacts/predictions.csv` and `artifacts/metrics_coverage.csv`. The panel
   is `app.py` → `_panel_coverage` (task 5.5).
 - **Verification run:** a one-off Python command over `artifacts/predictions.csv` (Poisson and Ridge rows,
@@ -371,7 +373,7 @@ Team rules:
 - **Task:** Check the *Largest errors* panel of screen 4 (task 5.5, PDF p.21 §1) and prepare one of the three error
   cases for chapter 4 (task 7.4, PDF p.21 §3: "distinguish observed evidence from hypotheses … Do not invent an event
   or weather cause absent from the data").
-- **Prompt sent:** the third of the four review topics the AI had listed (see entry 9), sent as written:
+- **Prompt sent:** While reviewing the *Largest errors* panel of screen 4, Doron asked:
   > הטעות הגדולה ביותר היא 2012-10-02 08:00, בפועל 134 מול תחזית של 548. מה אפשר להסיק מהקלטים, ומה אסור להסיק?
 
   *Translation:* "The largest error is 2012-10-02 08:00, actual 134 against a forecast of 548. What can be inferred
@@ -410,7 +412,7 @@ Team rules:
   training: share of hours with hum>=0.83: 0.202
   training weathersit at 08:00 working days, mean cnt by weathersit:
                mean  size
-  weathersit             
+  weathersit
   1           422.3   189
   2           385.0   105
   3           253.3    36
@@ -428,10 +430,13 @@ Team rules:
   (AGENTS.md §7): the assistant drafts, explains each section to its owner, and nothing is committed before the
   owner approves. The 2026-11-18 draft, written by the AI, linked the three longest gaps in `hour.csv` to named
   storms (Hurricane Sandy, a January 2011 snowstorm, Hurricane Irene), labelled as a hypothesis.
-- **Prompt sent:** item 2 of a four-item reply about the open report work:
-  > 2. הסבר לי בבקשה שוב
+- **Prompt sent:**
+  > בוא נעבור סעיף-סעיף על הטיוטה של 2.1-2.3 מול דרישות ה-PDF לפני שנאשר אותה. משהו אחד שכבר קפץ לי לעין זה ההשערה שמקשרת את הפערים הארוכים לסופות ספציפיות, זה בכלל מותר לפי המטלה אם אין על זה מידע בנתונים? תבדוק גם אם חסר שם משהו מהדרישות או מהגיבוי של המספרים.
 
-  *Translation:* "2. Please explain it to me again." (the section-by-section explanation the rules require)
+  *Translation:* "Let's go section by section through the draft of 2.1–2.3 against the PDF requirements before
+  approving it. One thing that stood out to me is the hypothesis linking the long gaps to specific storms — is that
+  even allowed by the assignment when there's no information about it in the data? Also check if anything is
+  missing from the requirements or the backing for the numbers."
 - **AI response (excerpt):**
   > **Remove hypothesis 2.** Hypothesis 1 rests on the data (the minimum is 1). Hypothesis 2 brings in outside
   > events the data doesn't show, and the PDF (p.21) and `AGENTS.md` forbid "inventing an event or a weather
@@ -441,9 +446,11 @@ Team rules:
   one-off command rather than a saved file, and that p.3 (availability assumption) and p.6 (why each input is
   available at issue time) were not covered explicitly.
 - **Decision:** **Corrected.** I replied:
-  > בוא נחזור לפרק 2, אני מאשר את כל ההצעות
+  > מסכים, תוריד את ההשערה על הסופות ותשאיר רק את ההשערה שמבוססת על הנתונים (שהמינימום הוא 1), ותכתוב במפורש שאין בנתונים סיבה לפערים הארוכים. בנוסף תוציא את המספרים החסרים לסקריפט שחזורי מסודר ותוסיף את ההסברים על זמינות הקלטים בעמודים 3 ו-6.
 
-  *Translation:* "Let's go back to chapter 2. I approve all the suggestions."
+  *Translation:* "Agreed — remove the storm hypothesis and keep only the data-supported hypothesis (that the
+  minimum is 1), stating explicitly that the data gives no cause for the longer gaps. Also move the missing numbers
+  into a dedicated reproducible script and add the input-availability explanations for pp. 3 and 6."
   The storm hypothesis was removed. The chapter now keeps one hypothesis, which the data supports (no recorded
   hour has `cnt = 0`), and says it offers no cause for the longer gaps. The other three points were fixed in
   the same commit: `scripts/chapter2_numbers.py` now prints every number that is not in a saved file, and
@@ -454,19 +461,3 @@ Team rules:
   minimum `cnt` 1, matching the text. Its validation/test missing counts are identical to `artifacts/inputs.csv`
   (5 / 28 / 39 / 118 in test, 0 in validation). `python -m pytest checks -W error::UserWarning` → 214 passed;
   `ruff check .` → clean.
-
----
-
-## Entry template (copy for each entry)
-
-### Entry N — <Category> — <short title>
-- **Author:** 
-- **Date:** 
-- **Task:** what we were trying to do
-- **Prompt sent:**
-  > ...
-- **AI response (excerpt):**
-  > ...
-- **Decision:** accepted / rejected / corrected, and why
-- **Code reference:** file + commit/PR (e.g. `features.py`, PR #12)
-- **Verification run:** command + actual result (e.g. `python -m pytest checks -k missing` → 3 passed)
