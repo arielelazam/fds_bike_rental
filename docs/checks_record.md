@@ -312,3 +312,22 @@ Not recomputed: run times, what was read by eye, and the runs on Doron's and Or'
     committed run. Found in the clean-clone check of 2026-12-03 below.
 - **The recording still shows the submitted code:** `git diff --stat e87459f -- app.py data.py features.py models.py
   metrics.py train_evaluate.py config.json artifacts requirements.txt constraints.txt` is empty.
+
+---
+
+## Clean-clone checks (2026-12-03)
+
+Both by the assistant on Ariel's computer (Windows 11, Python 3.13.5), each in an empty folder with a new `git clone`, a
+new `.venv`, `python -m pip install -r requirements.txt` and `python scripts/download_data.py` (17,379 rows).
+
+| Run | Commit | Order | Result |
+| --- | --- | --- | --- |
+| 1 | `main` at `7c2e725` | the README of that day: pipeline, then checks | `train_evaluate.py` rewrote only `artifacts/metrics.csv`, and only its `train_seconds` (Lasso 4.38 s against 1.50 s committed). `python -m pytest checks -W error::UserWarning` → **2 failed, 276 passed** in 189.39 s: `test_table_3_1_point_errors` and `test_text_3_1_point_errors` in `checks/test_report_numbers.py`, which compare the report's training times with `metrics.csv`. After `git restore artifacts`: that file → 29 passed. |
+| 2 | branch `ariel/7.7-readme-run-order` at `58f75e3` (the README fix) | the new README: checks, app, then the optional pipeline | `python -m pytest checks -W error::UserWarning` → **278 passed** in 238.24 s, 0 failed, 0 skipped. `streamlit run app.py` → `/_stcore/health` 200. `train_evaluate.py` → `Wrote results to artifacts/ (default model: ridge)`, 6.7 s; `git diff --ignore-cr-at-eol --stat` → only `artifacts/metrics.csv`. `git restore artifacts` → clean status; `checks/test_report_numbers.py` → 29 passed. |
+
+- `ruff check .` with the pinned `ruff==0.7.4` (`requirements-dev.txt`) → All checks passed! (Run 1 first used an unpinned
+  newer ruff by mistake, which applies other rules and reported 64 findings; that is not the project's linter.)
+- The recording still shows the submitted code: `git diff --stat e87459f HEAD -- app.py data.py features.py models.py
+  metrics.py train_evaluate.py config.json artifacts requirements.txt constraints.txt` is empty in both runs.
+- Run 2 was made on the branch before this record was added to it; the commit that adds it changes only this file.
+
