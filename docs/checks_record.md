@@ -120,6 +120,12 @@ The 6.4 run above used Ariel's computer, so it showed reproducibility on one mac
 | Checks | `$env:OPENBLAS_NUM_THREADS="1"; python -m pytest checks -W error::UserWarning -q` | **278 passed in 387.70 s** (0 failed, 0 skipped, 0 warnings) |
 | App | `python -m streamlit run app.py --server.headless true --server.port 8503` + HTTP probe `/_stcore/health` | `200 ok` |
 
+*Note added on 2026-12-03, with Doron's agreement (relayed by Ariel):* the table lists the pipeline into `artifacts/`
+before the checks. In that order two checks of `checks/test_report_numbers.py` fail, because the rerun writes new
+`train_seconds` and the report quotes those of the committed run (see *Clean-clone checks (2026-12-03)* below). The
+278 passed most likely came from the committed `artifacts/` (restored, or the checks run before that step); which of
+the two was not recorded. The other results in the table are not affected.
+
 ### Full output of `scripts/compare_runs.py run_check` (`OPENBLAS_NUM_THREADS=1`, 2026-11-30)
 
 ```text
