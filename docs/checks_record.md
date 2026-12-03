@@ -305,5 +305,10 @@ Not recomputed: run times, what was read by eye, and the runs on Doron's and Or'
   README commands. `download_data.py`: 17,379 rows. `train_evaluate.py`: 16.7 s, and `git diff --ignore-cr-at-eol --stat`
   listed only `artifacts/metrics.csv` (`train_seconds`). `python -m pytest checks -W error::UserWarning` → 278 passed in
   252.42 s, 0 failed, 0 skipped. `streamlit run app.py` answered `/_stcore/health` with 200. `ruff check .` → All checks passed!
+  - **Correction (2026-12-03):** "only the README commands" is not exact. Between the pipeline and the checks the
+    committed `artifacts/` were restored (`git checkout -- artifacts`), which was not a README command then, and this
+    was not written down. In the README's order of that day (pipeline, then checks), two checks of
+    `checks/test_report_numbers.py` fail: the rerun measures new training times, and the report quotes those of the
+    committed run. Found in the clean-clone check of 2026-12-03 below.
 - **The recording still shows the submitted code:** `git diff --stat e87459f -- app.py data.py features.py models.py
   metrics.py train_evaluate.py config.json artifacts requirements.txt constraints.txt` is empty.

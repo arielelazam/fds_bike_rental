@@ -49,11 +49,28 @@ source .venv/bin/activate
 ```bash
 python -m pip install -r requirements.txt
 python scripts/download_data.py          # fetches data/raw/hour.csv from UCI
-python train_evaluate.py --config config.json
-python -m pytest checks
+python -m pytest checks                  # the code, the committed artifacts/ and every number of the report
 streamlit run app.py
 ```
 
+- `pytest checks` should end with **0 failed and 0 skipped**. It takes about 4 minutes; the number of checks and
+  the latest recorded run are in [docs/checks_record.md](docs/checks_record.md).
+- On its first run, Streamlit asks for an email address. Press Enter to skip. The app opens at
+  http://localhost:8501.
+
+**3. Optional: reproduce the results.** The committed `artifacts/` are the frozen run the report and the app use.
+To run the whole pipeline again and compare:
+
+```bash
+python train_evaluate.py --config config.json     # rewrites artifacts/
+git diff --ignore-cr-at-eol --stat                # on the same machine: only artifacts/metrics.csv (train_seconds)
+git restore artifacts                             # back to the committed run before running the checks again
+```
+
+- Run the checks before the pipeline, or after `git restore artifacts`. The report quotes the training times of the
+  committed run, and `checks/test_report_numbers.py` compares every number of the report with `artifacts/`, training
+  times included. A rerun measures new times, so after it two checks of that file fail until the committed files are
+  restored.
 - `train_evaluate.py` writes every result to `artifacts/`. It took **7.6 s** in the clean-environment run.
   On the same machine the rerun reproduces the committed files exactly, except the measured `train_seconds`; on
   another machine the last floating-point digits may differ (compare with `git diff --ignore-cr-at-eol`; see
@@ -65,10 +82,6 @@ streamlit run app.py
   PowerShell, `export OPENBLAS_NUM_THREADS=1` on macOS / Linux. On one team computer (Intel Core Ultra 5 225U) a single Lasso
   fit took over 60 s without it and 0.95 s with it. It changes only the last floating-point digits (below 1e-11 in the
   forecasts, measured in [docs/checks_record.md](docs/checks_record.md)).
-- `pytest checks` should end with **0 failed and 0 skipped**. It takes about 4 minutes; the number of checks and
-  the latest recorded run are in [docs/checks_record.md](docs/checks_record.md).
-- On its first run, Streamlit asks for an email address. Press Enter to skip. The app opens at
-  http://localhost:8501.
 
 Measured on Windows 11 with Python 3.13.5, 2026-11-26. The full record is in
 [docs/checks_record.md](docs/checks_record.md).
