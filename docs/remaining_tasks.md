@@ -1,6 +1,7 @@
 # What is left, and who does it
 
-State of 2026-12-02: everything is on `main` and tagged `v1.0`; only the submission is left. The second-machine runs
+State of 2026-12-03: everything is on `main`. The tag `v1.0` set on 2026-12-02 was removed at Ariel's request, so that
+the team can still make small changes; it is set again when Ariel says the work is finished. The second-machine runs
 are recorded and in section 4.4. The reviews of 2026-11-30 to 2026-12-02 are done, and their numbers were recomputed
 ([checks_record.md](checks_record.md)). Submission: 2026-12-17.
 
@@ -18,28 +19,29 @@ the approval of section 4.4, and the reviews of #116 and #118.
 
 ## Or
 
-| # | Task | Where exactly | Why |
-| --- | --- | --- | --- |
-| 1 | Optional: close your two change requests | #77, #78 | GitHub still shows "changes requested"; the fixes are #99, #100 and #102, which you approved on 2026-11-30 |
+Nothing left. Done on 2026-12-03: the change requests on #77 and #78 were closed with an approving review that names
+the fixes (#99, #100, #102) and the numbers measured after them.
 
 ## Ariel
 
 | # | Task | Done |
 | --- | --- | --- |
-| 1 | Submit the repository and the tag `v1.0` to the lecturer | by 2026-12-17 |
+| 1 | Say when the small changes are finished | |
+| 2 | After a last check from a clean clone: approve the tag `v1.0` | |
+| 3 | Submit the repository and the tag `v1.0` to the lecturer | by 2026-12-17 |
 
 ## Done on 2026-12-02
 
 The team review session (all chapters approved; the penalty grids kept, see `checks_record.md`), the final check from a
-clean clone, the closing of the issues of finished tasks, and the tag `v1.0`.
+clean clone, and the closing of the issues of finished tasks. The tag was set and then removed (see the top).
 
 ## What is left in percent
 
-From the fixed weights of the 51 tasks of PROJECT_PLAN §3 (141 points in all; 140.5 done, 99.6%).
+From the fixed weights of the 51 tasks of PROJECT_PLAN §3 (141 points in all; 140.0 done, 99.3%).
 
 | Task | Points | Percent | Who |
 | --- | ---: | ---: | --- |
-| 7.8 Submission (the tag is done) | 0.5 | 0.4% | Ariel |
+| 7.8 Tag `v1.0` and submission | 1.0 | 0.7% | Ariel |
 
 The reviews, the second-machine run, the clean run and the session have no weight of their own, because their tasks were
 counted when first done. They are still needed: they are what makes the work "checked" for the grader (PDF p.25).
