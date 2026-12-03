@@ -19,9 +19,8 @@ the approval of section 4.4, and the reviews of #116 and #118.
 
 ## Or
 
-| # | Task | Where exactly | Why |
-| --- | --- | --- | --- |
-| 1 | Optional: close your two change requests | #77, #78 | GitHub still shows "changes requested"; the fixes are #99, #100 and #102, which you approved on 2026-11-30 |
+Nothing left. Done on 2026-12-03: the change requests on #77 and #78 were closed with an approving review that names
+the fixes (#99, #100, #102) and the numbers measured after them.
 
 ## Ariel
 
