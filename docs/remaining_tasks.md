@@ -1,7 +1,8 @@
 # What is left, and who does it
 
-State of 2026-12-03: everything is on `main`. The tag `v1.0` set on 2026-12-02 was removed at Ariel's request, so that
-the team can still make small changes; it is set again when Ariel says the work is finished. The second-machine runs
+State of 2026-12-03: the work is finished. Ariel said so on 2026-12-03, and the tag `v1.0` marks the merge of this
+file's last change (the tag of 2026-12-02 had been removed so that the team could still make small changes). Only the
+submission to the lecturer is left. The second-machine runs
 are recorded and in section 4.4. The reviews of 2026-11-30 to 2026-12-02 are done, and their numbers were recomputed
 ([checks_record.md](checks_record.md)). Submission: 2026-12-17.
 
@@ -26,9 +27,12 @@ the fixes (#99, #100, #102) and the numbers measured after them.
 
 | # | Task | Done |
 | --- | --- | --- |
-| 1 | Say when the small changes are finished | |
-| 2 | After a last check from a clean clone: approve the tag `v1.0` | |
-| 3 | Submit the repository and the tag `v1.0` to the lecturer | by 2026-12-17 |
+| 1 | Submit the repository and the tag `v1.0` to the lecturer, and close #47 | by 2026-12-17 |
+
+## Done on 2026-12-03
+
+The README runs the checks before the optional pipeline rerun (#122; found in a clean-clone check, see `checks_record.md`),
+a note on the order of Doron's 2026-11-30 run (#123), Or's two change requests closed, and the tag `v1.0`.
 
 ## Done on 2026-12-02
 
@@ -37,11 +41,11 @@ clean clone, and the closing of the issues of finished tasks. The tag was set an
 
 ## What is left in percent
 
-From the fixed weights of the 51 tasks of PROJECT_PLAN §3 (141 points in all; 140.0 done, 99.3%).
+From the fixed weights of the 51 tasks of PROJECT_PLAN §3 (141 points in all; 140.5 done, 99.6%).
 
 | Task | Points | Percent | Who |
 | --- | ---: | ---: | --- |
-| 7.8 Tag `v1.0` and submission | 1.0 | 0.7% | Ariel |
+| 7.8 Submission (the tag is done) | 0.5 | 0.4% | Ariel |
 
 The reviews, the second-machine run, the clean run and the session have no weight of their own, because their tasks were
 counted when first done. They are still needed: they are what makes the work "checked" for the grader (PDF p.25).
