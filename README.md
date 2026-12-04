@@ -53,8 +53,14 @@ python -m pytest checks                  # the code, the committed artifacts/ an
 streamlit run app.py
 ```
 
-- `pytest checks` should end with **0 failed and 0 skipped**. It takes about 4 minutes; the number of checks and
-  the latest recorded run are in [docs/checks_record.md](docs/checks_record.md).
+- **Single-thread BLAS (recommended on Windows / multi-core CPUs):** before running `pytest` or `train_evaluate.py`,
+  set `$env:OPENBLAS_NUM_THREADS = "1"` (PowerShell) or `export OPENBLAS_NUM_THREADS=1` (macOS / Linux). On some
+  multi-core CPUs (e.g., Intel Core Ultra 5 225U), OpenBLAS multi-threading makes a single Lasso fit take 25–88 s
+  instead of < 1 s. Setting one thread changes only the last floating-point digits (below `1e-11` in forecasts; see
+  [docs/checks_record.md](docs/checks_record.md)).
+- `pytest checks` should end with **0 failed and 0 skipped**. It takes about **4–6 minutes** with
+  `OPENBLAS_NUM_THREADS=1` (or **10–13 minutes** without it on affected CPUs); the number of checks and the latest
+  recorded runs are in [docs/checks_record.md](docs/checks_record.md).
 - On its first run, Streamlit asks for an email address. Press Enter to skip. The app opens at
   http://localhost:8501.
 
@@ -64,24 +70,20 @@ To run the whole pipeline again and compare:
 ```bash
 python train_evaluate.py --config config.json     # rewrites artifacts/
 git diff --ignore-cr-at-eol --stat                # on the same machine: only artifacts/metrics.csv (train_seconds)
-git restore artifacts                             # back to the committed run before running the checks again
 ```
 
-- Run the checks before the pipeline, or after `git restore artifacts`. The report quotes the training times of the
-  committed run, and `checks/test_report_numbers.py` compares every number of the report with `artifacts/`, training
-  times included. A rerun measures new times, so after it two checks of that file fail until the committed files are
-  restored.
-- `train_evaluate.py` writes every result to `artifacts/`. It took **7.6 s** in the clean-environment run.
-  On the same machine the rerun reproduces the committed files exactly, except the measured `train_seconds`; on
-  another machine the last floating-point digits may differ (compare with `git diff --ignore-cr-at-eol`; see
-  [docs/checks_record.md](docs/checks_record.md)).
-- The training time in `metrics.csv` (`train_seconds`) is the wall-clock time to fit the Preprocessor on the training hours plus
-  the selected configuration of the model; it excludes data loading, feature construction, the other candidates and prediction
-  ([docs/outputs.md](docs/outputs.md)).
-- **If `train_evaluate.py` takes minutes,** run it and the checks with one BLAS thread: `$env:OPENBLAS_NUM_THREADS = "1"` in
-  PowerShell, `export OPENBLAS_NUM_THREADS=1` on macOS / Linux. On one team computer (Intel Core Ultra 5 225U) a single Lasso
-  fit took over 60 s without it and 0.95 s with it. It changes only the last floating-point digits (below 1e-11 in the
-  forecasts, measured in [docs/checks_record.md](docs/checks_record.md)).
+- `python -m pytest checks` passes whether run **before or after** `train_evaluate.py`: `checks/test_report_numbers.py`
+  checks every deterministic table cell and metric against `artifacts/` and verifies that `train_seconds` is finite and
+  positive without failing on machine-dependent timing differences. Run `git restore artifacts` afterwards if you want
+  to return to the exact committed `train_seconds`.
+- `train_evaluate.py` writes every result to `artifacts/`. It took **6–8 s** with `OPENBLAS_NUM_THREADS=1` (and
+  **43–138 s** without it on affected multi-core CPUs). On the same machine a rerun reproduces the committed files
+  exactly, except `train_seconds`; on another machine the last floating-point digits may differ (compare with
+  `git diff --ignore-cr-at-eol`; see [docs/checks_record.md](docs/checks_record.md)).
+- The training time in `metrics.csv` (`train_seconds`) is the wall-clock time to fit the selected configuration on
+  training hours, plus `Preprocessor` fit time for the four regression models (Ridge, Lasso, Poisson, Bayesian); the
+  seasonal baseline ignores `Preprocessor`, so its time is fit only. It excludes data loading, feature construction,
+  the other validation candidates and prediction ([docs/outputs.md](docs/outputs.md)).
 
 Measured on Windows 11 with Python 3.13.5, 2026-11-26. The full record is in
 [docs/checks_record.md](docs/checks_record.md).

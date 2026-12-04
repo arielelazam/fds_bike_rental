@@ -3,12 +3,22 @@
 These fail with NotImplementedError until metrics.py / models.py are implemented.
 They are the acceptance tests for tasks M3/M4 in PROJECT_PLAN.md.
 """
+import math
+
 import numpy as np
 import pytest
 from scipy.stats import poisson
 
 import metrics
 import models
+
+
+def _independent_poisson_cdf(q: int, mu: float) -> float:
+    """Direct sum of Poisson PMF P(Y <= q) = sum_{k=0}^q exp(-mu) mu^k / k! using stdlib math only."""
+    if q < 0:
+        return 0.0
+    log_mu = math.log(mu)
+    return sum(math.exp(-mu + k * log_mu - math.lgamma(k + 1)) for k in range(q + 1))
 
 
 def test_mae_rmse():
@@ -26,11 +36,20 @@ def test_interval_coverage_inclusive_bounds():
 
 
 def test_poisson_interval_matches_scipy():
-    mu = np.array([50.0])
-    lo80, hi80 = models.poisson_interval(mu, 0.80)
-    lo95, hi95 = models.poisson_interval(mu, 0.95)
-    assert lo80[0] == poisson.ppf(0.10, 50) and hi80[0] == poisson.ppf(0.90, 50)
-    assert lo95[0] == poisson.ppf(0.025, 50) and hi95[0] == poisson.ppf(0.975, 50)
+    """Verify Poisson quantiles independently against the discrete CDF definition F(q) >= p and F(q-1) < p
+    (PDF p.23 §3), across small and large means, as well as against scipy.stats.poisson.ppf."""
+    mus = np.array([0.5, 5.0, 50.0, 681.0])
+    lo80, hi80 = models.poisson_interval(mus, 0.80)
+    lo95, hi95 = models.poisson_interval(mus, 0.95)
+    assert ((0 <= lo95) & (lo95 <= lo80) & (lo80 <= hi80) & (hi80 <= hi95)).all()
+    for i, mu in enumerate(mus):
+        for p, q in ((0.10, lo80[i]), (0.90, hi80[i]), (0.025, lo95[i]), (0.975, hi95[i])):
+            assert q == int(q) and q >= 0
+            q_int = int(q)
+            assert _independent_poisson_cdf(q_int, float(mu)) >= p - 1e-12
+            if q_int > 0:
+                assert _independent_poisson_cdf(q_int - 1, float(mu)) < p
+            assert q == poisson.ppf(p, mu)
 
 
 def test_bayesian_posterior_and_predictive():

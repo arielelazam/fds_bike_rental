@@ -801,39 +801,35 @@ def _section_scores(art: Artifacts, default_model: str | None) -> None:
     st.subheader("1 · Model selection on validation, then the full test period")
     if default_model is None:
         st.info("Default not selected yet: the frozen `config.json` written by the pipeline has no `default_model`.")
-    left, right = st.columns(2)
+    st.markdown(f"**Validation selection** · {period_label(art.config, 'validation')}")
+    if require(art, ("validation_results",)):
+        st.dataframe(
+            validation_selection_summary(art.tables["validation_results"], default_model),
+            hide_index=True, use_container_width=True, key="validation_summary",
+            column_config={"Validation MAE": NUM2, "Validation hours": NUM0, "Rank": NUM0},
+        )
+        st.caption("Rank = validation MAE, ties broken by model order. ★ = saved default (lowest validation MAE).")
 
-    with left:
-        st.markdown(f"**Validation selection** · {period_label(art.config, 'validation')}")
-        if require(art, ("validation_results",)):
-            st.dataframe(
-                validation_selection_summary(art.tables["validation_results"], default_model),
-                hide_index=True, key="validation_summary",
-                column_config={"Validation MAE": NUM2, "Validation hours": NUM0, "Rank": NUM0},
-            )
-            st.caption("Rank = validation MAE, ties broken by model order. ★ = saved default (lowest validation MAE).")
-
-    with right:
-        st.markdown(f"**Full test period scores** · {period_label(art.config, 'test')}")
-        if require(art, ("metrics",)):
-            scores = test_score_summary(art.tables["metrics"], default_model)
-            st.dataframe(
-                scores, hide_index=True, key="test_summary",
-                column_config={"MAE": NUM2, "RMSE": NUM2, "Test hours": NUM0, "Training time (s)": NUM2},
-            )
-            missing = [MODEL_LABELS[m] for m, v in zip(MODEL_IDS, scores["MAE"]) if pd.isna(v)]
-            if missing:
-                st.warning("No saved test scores for: " + ", ".join(missing) + ". Their cells are left empty, not zero.")
-            hours = scores["Test hours"].dropna().unique()
-            if len(hours) > 1:
-                st.warning("Models were scored on different numbers of test hours. PDF p.16 requires the same hours for all.")
-            definition = art.config.get("training_time_definition", "not documented yet (task 4.8)")
-            st.caption(f"Rows in fixed model order, not sorted by test score. Training time: {definition}")
-            st.download_button(
-                "Download complete score table (metrics.csv)",
-                data=(art.directory / TABLE_FILES["metrics"]).read_bytes(),
-                file_name="metrics.csv", mime="text/csv", key="download_metrics",
-            )
+    st.markdown(f"**Full test period scores** · {period_label(art.config, 'test')}")
+    if require(art, ("metrics",)):
+        scores = test_score_summary(art.tables["metrics"], default_model)
+        st.dataframe(
+            scores, hide_index=True, use_container_width=True, key="test_summary",
+            column_config={"MAE": NUM2, "RMSE": NUM2, "Test hours": NUM0, "Training time (s)": NUM2},
+        )
+        missing = [MODEL_LABELS[m] for m, v in zip(MODEL_IDS, scores["MAE"]) if pd.isna(v)]
+        if missing:
+            st.warning("No saved test scores for: " + ", ".join(missing) + ". Their cells are left empty, not zero.")
+        hours = scores["Test hours"].dropna().unique()
+        if len(hours) > 1:
+            st.warning("Models were scored on different numbers of test hours. PDF p.16 requires the same hours for all.")
+        definition = art.config.get("training_time_definition", "not documented yet (task 4.8)")
+        st.caption(f"Rows in fixed model order, not sorted by test score. Training time: {definition}")
+        st.download_button(
+            "Download complete score table (metrics.csv)",
+            data=(art.directory / TABLE_FILES["metrics"]).read_bytes(),
+            file_name="metrics.csv", mime="text/csv", key="download_metrics",
+        )
 
     if art.has("validation_results"):
         with st.expander("All validation candidates (how each setting was chosen)"):
@@ -998,7 +994,7 @@ def _panel_coverage(art: Artifacts) -> None:
     m1, m2, m3, m4 = st.columns(4)
     m1.metric("Observed coverage", "Unavailable" if int(o["n"]) == 0 else f"{o['coverage'] * 100:.1f}%")
     m2.metric("Nominal level", f"{o['nominal'] * 100:.0f}%")
-    m3.metric("Mean interval width", "Unavailable" if int(o["n"]) == 0 else f"{o['mean_width']:.2f} rentals")
+    m3.metric("Mean width (rentals)", "Unavailable" if int(o["n"]) == 0 else f"{o['mean_width']:.2f}")
     m4.metric("Test hours", f"{int(o['n']):,}")
     kind = ("Poisson(μ) quantiles, μ treated as fixed" if model == "poisson"
             else "Gaussian μ* ± z·√v*, negative lower endpoints kept as saved")
@@ -1008,24 +1004,23 @@ def _panel_coverage(art: Artifacts) -> None:
     by_hour = coverage_table(cov, model, level, "hour")
     fig = go.Figure(go.Bar(x=by_hour["Hour of day"], y=by_hour["Observed coverage (%)"], name="Observed coverage",
                            customdata=by_hour["Hours (n)"], hovertemplate="%{x}: %{y:.1f}% of n = %{customdata}<extra></extra>"))
-    fig.add_hline(y=level * 100, line_dash="dash", annotation_text=f"nominal {level:.0%}", annotation_position="top left")
+    fig.add_hline(y=level * 100, line_dash="dash")
+    fig.add_annotation(x=1.01, xref="paper", xanchor="left", y=level * 100, yref="y",
+                       text=f"nominal {level:.0%}", showarrow=False)
     fig.update_layout(title=f"Observed {level:.0%} coverage by hour of day · {MODEL_LABELS[model]} · test period",
                       xaxis_title="Hour of day of the target", yaxis_title="Observed coverage (%)",
-                      yaxis_range=[0, 100], height=380)
+                      yaxis_range=[0, 105], margin=dict(r=100), height=380)
     st.plotly_chart(fig, use_container_width=True, key="cov_chart")
 
-    left, right = st.columns([3, 2])
     config = {"Observed coverage (%)": PCT1, "Nominal (%)": PCT1, "Mean width (rentals)": NUM2, "Hours (n)": NUM0}
-    with left:
-        st.markdown("**By hour of day**")
-        st.dataframe(by_hour, hide_index=True, key="cov_by_hour", column_config=config)
-    with right:
-        st.markdown("**By workingday**")
-        st.dataframe(coverage_table(cov, model, level, "workingday"), hide_index=True, key="cov_by_workingday",
-                     column_config=config)
-        sizes = by_hour["Hours (n)"]
-        st.caption(f"Each group is scored on its own n. Hour groups hold {sizes.min()}–{sizes.max()} test hours, "
-                   "so one hour's coverage is less precise than the overall figure.")
+    st.markdown("**By hour of day**")
+    st.dataframe(by_hour, hide_index=True, use_container_width=True, key="cov_by_hour", column_config=config)
+    st.markdown("**By workingday**")
+    st.dataframe(coverage_table(cov, model, level, "workingday"), hide_index=True, use_container_width=True,
+                 key="cov_by_workingday", column_config=config)
+    sizes = by_hour["Hours (n)"]
+    st.caption(f"Each group is scored on its own n. Hour groups hold {sizes.min()}–{sizes.max()} test hours, "
+               "so one hour's coverage is less precise than the overall figure.")
 
 
 # -- Regularisation (PDF p.18 §2) ------------------------------------------------------------------------
@@ -1243,7 +1238,8 @@ def _panel_largest_errors(art: Artifacts, default_model: str | None) -> None:
     if top.empty:
         st.warning(f"`predictions.csv` has no test rows for {MODEL_LABELS[default_model]}.")
         return
-    event = st.dataframe(top, hide_index=True, key="largest_errors", on_select="rerun", selection_mode="single-row",
+    event = st.dataframe(top, hide_index=True, use_container_width=True, key="largest_errors", on_select="rerun",
+                         selection_mode="single-row",
                          column_config={c: NUM2 for c in top.columns[4:]} | {"Rank": NUM0, "Actual count": NUM0})
     st.caption("Click a row to open that hour's forecast details below (the largest error is shown until you do). "
                "Order: absolute error, largest first; equal absolute errors by timestamp, earlier first.")

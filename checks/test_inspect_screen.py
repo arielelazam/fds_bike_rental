@@ -127,7 +127,7 @@ def test_coverage_overall_metrics_on_screen(real_screen):
     o = cov[(cov["model"] == "poisson") & np.isclose(cov["level"], 0.8) & (cov["group_type"] == "all")].iloc[0]
     shown = {m.label: m.value for m in real_screen.metric}
     assert shown["Observed coverage"] == f"{o['coverage'] * 100:.1f}%"
-    assert shown["Mean interval width"] == f"{o['mean_width']:.2f} rentals"
+    assert shown["Mean width (rentals)"] == f"{o['mean_width']:.2f}"
     assert shown["Test hours"] == f"{int(o['n']):,}"
     assert shown["Nominal level"] == "80%"
 

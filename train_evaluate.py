@@ -144,9 +144,10 @@ PREDICTION_COLUMNS = (
 )
 FORECAST_FIELDS = ("lower80", "upper80", "lower95", "upper95", "var_noise", "var_coef", "var_total")
 TRAINING_TIME_DEFINITION = (
-    "seconds to fit the Preprocessor on training hours plus seconds to fit the selected configuration "
-    "on training hours (wall clock, perf_counter). Excludes data loading, feature construction, "
-    "the other candidates of the validation search and prediction."
+    "wall-clock seconds (perf_counter) to fit the selected configuration on training hours, "
+    "plus Preprocessor fit time for the four regression models (Ridge, Lasso, Poisson, Bayesian); "
+    "the seasonal baseline does not use the Preprocessor, so its time is fit only. "
+    "Excludes data loading, feature construction, the other candidates of the validation search and prediction."
 )
 
 
@@ -648,7 +649,7 @@ def _replay_and_score(frozen, out_dir, tk, models, fit_seconds, prep_seconds,
             "mae": float(tk.mae(test["actual"], test["point"])),
             "rmse": float(tk.rmse(test["actual"], test["point"])),
             "n_hours": len(test),
-            "train_seconds": prep_seconds + fit_seconds[key],
+            "train_seconds": fit_seconds[key] if model == "baseline" else prep_seconds + fit_seconds[key],
             "poisson_nll": float(tk.poisson_nll(test["actual"], test["raw_mean"])) if model == "poisson" else np.nan,
         })
     predictions = pd.concat(frames, ignore_index=True)
