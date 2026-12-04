@@ -252,8 +252,28 @@ model), `checks/test_compare_models.py` (download equals the displayed rows) and
   value was right only because it is the default; clicks are now checked. (2) The cursor covered digits. (3) Two captions were
   inaccurate: "saved files the app has loaded" (the models are loaded at the first forecast) and "everything shown comes from
   `artifacts/`" (inputs are looked up in `hour.csv`).
-- **Seen in the app, not changed:** with the Bayesian model the bars of the coverage plot cover its "nominal 80%" label.
+- **Seen in the app, not changed:** with the Bayesian model the bars of the coverage plot cover its "nominal 80%" label. Fixed in #125
+  (see the second take below).
 - **Repeat:** the script was run once more from `scripts/` in a second working copy: 82 checks passed. That video was not kept.
+
+---
+
+## 7.6 Screen recording, second take (2026-12-04)
+
+- **Why:** #125 changed the screens the video shows (tables side by side, the "nominal 80%" label, "Mean width (rentals)",
+  the baseline's training time), and #127 regenerated `artifacts/metrics.csv`.
+- **Fixed before this take** (`d5aa2ae`): the Compare models screen showed the training times with two decimals, so the
+  baseline's 0.0044 s read "0.00"; it now shows three (0.004, 0.019, 6.277, 0.148, 0.020). In the script, the cursor
+  covered "alpha=0.01" in the validation table (it now rests in the empty end of Ridge's Default cell), and the summary
+  printed at the end stopped with a `UnicodeEncodeError` on a Windows code page (the console output is now UTF-8; the
+  video of that run was complete). A take before that was stopped by Ariel and not kept.
+- **What:** `scripts/record_demo.py` in Ariel's working copy at `d5aa2ae`, clean status, on Ariel's computer (Windows 11,
+  Python 3.13.5, Chrome, ffmpeg 8.0.1). Result: `reports/demo_recording.mp4`, 193.97 s, 8,152,807 bytes, 1920×1080,
+  30 frames per second, 2,910 frames.
+- **Checked while recording:** 82 checks passed (the same checks as in the first take). No browser console error.
+- **Checked on the video:** the assistant looked at one frame every 3 seconds (65 frames): values and captions readable,
+  no error, no personal details, no value under the cursor, and the "nominal 80%" label visible with the Bayesian model.
+- **Watched in full:** Ariel, Or and Doron watched the new video (reported by Ariel, 2026-12-04).
 
 ---
 

@@ -241,7 +241,7 @@ https://doi.org/10.24432/C5W894
 
 - Report: [reports/report.pdf](reports/report.pdf), built from the chapter files in [reports/](reports/) (see
   *Building the report* below)
-- Screen recording: [reports/demo_recording.mp4](reports/demo_recording.mp4) (3:16, no sound, English captions). A script
+- Screen recording: [reports/demo_recording.mp4](reports/demo_recording.mp4) (3:14, no sound, English captions). A script
   operated the real app with the saved `artifacts/`; the cursor, the captions and three cards were added. How it was made
   and checked, and what it shows when: [docs/recording_script.md](docs/recording_script.md)
 - AI usage log: [ai_log.md](ai_log.md)
