@@ -55,12 +55,12 @@ streamlit run app.py
 
 - **Single-thread BLAS (recommended on Windows / multi-core CPUs):** before running `pytest` or `train_evaluate.py`,
   set `$env:OPENBLAS_NUM_THREADS = "1"` (PowerShell) or `export OPENBLAS_NUM_THREADS=1` (macOS / Linux). On some
-  multi-core CPUs (e.g., Intel Core Ultra 5 225U), OpenBLAS multi-threading makes a single Lasso fit take 25–88 s
-  instead of < 1 s. Setting one thread changes only the last floating-point digits (below `1e-11` in forecasts; see
-  [docs/checks_record.md](docs/checks_record.md)).
-- `pytest checks` should end with **0 failed and 0 skipped**. It takes about **4–6 minutes** with
-  `OPENBLAS_NUM_THREADS=1` (or **10–13 minutes** without it on affected CPUs); the number of checks and the latest
-  recorded runs are in [docs/checks_record.md](docs/checks_record.md).
+  multi-core CPUs OpenBLAS multi-threading makes Lasso very slow: on one team computer (Intel Core Ultra 5 225U) the
+  selected Lasso fit took 87.74 s without it, and a standalone fit 0.95 s with it. Setting one thread changes only the
+  last floating-point digits (below `1e-11` in forecasts; see [docs/checks_record.md](docs/checks_record.md)).
+- `pytest checks` should end with **0 failed and 0 skipped**. In the recorded runs it took 189–252 s on Ariel's
+  computer (as installed) and 387.70 s on the Core Ultra computer with `OPENBLAS_NUM_THREADS=1`; the number of checks
+  and the latest recorded runs are in [docs/checks_record.md](docs/checks_record.md).
 - On its first run, Streamlit asks for an email address. Press Enter to skip. The app opens at
   http://localhost:8501.
 
@@ -76,8 +76,9 @@ git diff --ignore-cr-at-eol --stat                # on the same machine: only ar
   checks every deterministic table cell and metric against `artifacts/` and verifies that `train_seconds` is finite and
   positive without failing on machine-dependent timing differences. Run `git restore artifacts` afterwards if you want
   to return to the exact committed `train_seconds`.
-- `train_evaluate.py` writes every result to `artifacts/`. It took **6–8 s** with `OPENBLAS_NUM_THREADS=1` (and
-  **43–138 s** without it on affected multi-core CPUs). On the same machine a rerun reproduces the committed files
+- `train_evaluate.py` writes every result to `artifacts/`. In the recorded runs it took 6.7–16.7 s on Ariel's computer
+  (as installed), 5.91 s (warm) and 19.25 s (cold) on the Core Ultra computer with `OPENBLAS_NUM_THREADS=1`, and
+  137.97 s there without it. On the same machine a rerun reproduces the committed files
   exactly, except `train_seconds`; on another machine the last floating-point digits may differ (compare with
   `git diff --ignore-cr-at-eol`; see [docs/checks_record.md](docs/checks_record.md)).
 - The training time in `metrics.csv` (`train_seconds`) is the wall-clock time to fit the selected configuration on
@@ -85,7 +86,7 @@ git diff --ignore-cr-at-eol --stat                # on the same machine: only ar
   seasonal baseline ignores `Preprocessor`, so its time is fit only. It excludes data loading, feature construction,
   the other validation candidates and prediction ([docs/outputs.md](docs/outputs.md)).
 
-Measured on Windows 11 with Python 3.13.5, 2026-11-26. The full record is in
+All times above are single wall-clock runs on Windows 11 (2026-11-30 to 2026-12-03). The full record is in
 [docs/checks_record.md](docs/checks_record.md).
 
 ### Run the app on the supplied results (no retraining)

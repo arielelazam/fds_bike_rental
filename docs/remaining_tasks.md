@@ -1,8 +1,8 @@
 # What is left, and who does it
 
-State of 2026-12-03: the work is finished. Ariel said so on 2026-12-03, and the tag `v1.0` marks the merge of this
-file's last change (the tag of 2026-12-02 had been removed so that the team could still make small changes). Only the
-submission to the lecturer is left. The second-machine runs
+State of 2026-12-04: reopened after an external review of `v1.0` (see `checks_record.md`). #125 (Doron) and its
+follow-up are on `main`; still to do: regenerate `artifacts/` for the new baseline training time, record the video
+again, and move the tag `v1.0` to the final commit. The second-machine runs
 are recorded and in section 4.4. The reviews of 2026-11-30 to 2026-12-02 are done, and their numbers were recomputed
 ([checks_record.md](checks_record.md)). Submission: 2026-12-17.
 
@@ -27,7 +27,10 @@ the fixes (#99, #100, #102) and the numbers measured after them.
 
 | # | Task | Done |
 | --- | --- | --- |
-| 1 | Submit the repository and the tag `v1.0` to the lecturer, and close #47 | by 2026-12-17 |
+| 1 | Approve the `artifacts: regenerate` PR (new baseline time; report cells and PDF) | |
+| 2 | Watch the new recording with Or and Doron before it is committed | |
+| 3 | Approve moving the tag `v1.0` to the final commit | |
+| 4 | Submit the repository and the tag `v1.0` to the lecturer, and close #47 | by 2026-12-17 |
 
 ## Done on 2026-12-03
 
@@ -41,11 +44,11 @@ clean clone, and the closing of the issues of finished tasks. The tag was set an
 
 ## What is left in percent
 
-From the fixed weights of the 51 tasks of PROJECT_PLAN §3 (141 points in all; 140.5 done, 99.6%).
+From the fixed weights of the 51 tasks of PROJECT_PLAN §3 (141 points in all; 140.0 done, 99.3%).
 
 | Task | Points | Percent | Who |
 | --- | ---: | ---: | --- |
-| 7.8 Submission (the tag is done) | 0.5 | 0.4% | Ariel |
+| 7.8 Tag `v1.0` (to be moved) and submission | 1.0 | 0.7% | Ariel |
 
 The reviews, the second-machine run, the clean run and the session have no weight of their own, because their tasks were
 counted when first done. They are still needed: they are what makes the work "checked" for the grader (PDF p.25).

@@ -514,7 +514,6 @@ def test_text_3_1_point_errors():
               f"(RMSE/MAE = {b['rmse'] / b['mae']:.2f}) and the linear models ({r['rmse'] / r['mae']:.2f})",
               f"the ratio rises to {p['rmse'] / p['mae']:.2f}",
               f"μ > 1,000 on {int((po['raw_mean'] > 1000).sum())} test hours and misses by more than 500 on {int((po['abs_error'] > 500).sum())}",
-              "s in the committed run",
               f"validation MAE ({val_mae('ridge'):.4f}), ahead of Bayesian by {val_mae('bayesian') - val_mae('ridge'):.4f} and Lasso by "
               f"{val_mae('lasso') - val_mae('ridge'):.4f}",
               f"The {METRICS.loc['bayesian', 'mae'] - r['mae']:.4f} test gap between Ridge and Bayesian",
@@ -523,6 +522,9 @@ def test_text_3_1_point_errors():
     order = METRICS["mae"].sort_values().index.tolist()
     assert order == ["ridge", "bayesian", "lasso", "poisson", "baseline"]
     assert np.isfinite(METRICS["train_seconds"]).all() and (METRICS["train_seconds"] > 0).all()
+    # The training times quoted in the text are those of the committed run, which a rerun replaces (README step 3), so
+    # only the form of the sentence is checked here, as for the time column of Table 3.1.
+    assert re.search(r"Lasso took \d+\.\d{2} s in the committed run", text("3"))
     top3 = po.sort_values("abs_error", ascending=False).head(3)
     assert (top3["signed_error"] < 0).all() and (top3["timestamp"].dt.hour == 18).all()     # "all over-forecasts at 18:00"
 
