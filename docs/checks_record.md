@@ -270,9 +270,26 @@ model), `checks/test_compare_models.py` (download equals the displayed rows) and
 - **What:** `scripts/record_demo.py` in Ariel's working copy at `d5aa2ae`, clean status, on Ariel's computer (Windows 11,
   Python 3.13.5, Chrome, ffmpeg 8.0.1). Result: `reports/demo_recording.mp4`, 193.97 s, 8,152,807 bytes, 1920×1080,
   30 frames per second, 2,910 frames.
+  - *Correction (2026-12-04):* 2,910 is the number of images the script captured from Chrome; the video file has
+    5,819 frames (`ffprobe`).
 - **Checked while recording:** 82 checks passed (the same checks as in the first take). No browser console error.
 - **Checked on the video:** the assistant looked at one frame every 3 seconds (65 frames): values and captions readable,
   no error, no personal details, no value under the cursor, and the "nominal 80%" label visible with the Bayesian model.
+- **Watched in full:** Ariel, Or and Doron watched the new video (reported by Ariel, 2026-12-04).
+
+---
+
+## 7.6 Screen recording, third take (2026-12-04)
+
+- **Why:** #130 (Or) moved the source-rows table of the Data overview into section 2, where it follows the date range;
+  the opening of the second take showed the old eight-row table. #129 changed only a check.
+- **What:** `scripts/record_demo.py` in Ariel's working copy of `main` at `fd872df`, clean status, on Ariel's computer
+  (as in the second take). Result: `reports/demo_recording.mp4`, 193.27 s, 8,280,801 bytes, 1920×1080, 30 frames per
+  second (5,798 frames in the file; the script captured 2,888 images from Chrome).
+- **Checked while recording:** 82 checks passed. No browser console error.
+- **Checked on the video:** the assistant looked at one frame every 3 seconds (64 frames): values and captions readable,
+  no error, no personal details, no value under the cursor; the opening shows "Source rows in this range" with 17,379
+  recorded hours.
 - **Watched in full:** Ariel, Or and Doron watched the new video (reported by Ariel, 2026-12-04).
 
 ---
@@ -382,5 +399,7 @@ baseline does not use), and the report-number checks, which now check only the f
 - Still to do: regenerate `artifacts/` for the new baseline time (with the report's time cells and the PDF), record
   the video again for the new layout, and move the tag `v1.0` to the final commit.
   - *Done on 2026-12-04:* `artifacts/` in #127 (only `train_seconds` and the time definition changed), the recording
-    in its second take (section 7.6 above), and the tag `v1.0` moved to the merge of that PR.
+    in its second take (section 7.6 above), and the tag `v1.0` moved to the merge of that PR. After that, #129 and #130 (Or) were
+    merged (281 passed on `main` at `fd872df`), the recording was made a third time, and the tag moved again, to the
+    merge of the PR that holds the third take.
 

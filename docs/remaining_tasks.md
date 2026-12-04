@@ -1,8 +1,9 @@
 # What is left, and who does it
 
 State of 2026-12-04: the work is finished again. After an external review of `v1.0` (see `checks_record.md`), #125
-(Doron), its follow-up (#126), the regenerated `artifacts/` (#127) and the new recording are on `main`, and the tag
-`v1.0` was moved to the merge of this file's last change (it had marked `f64f82c`, 2026-12-03). Only the submission to
+(Doron), its follow-up (#126), the regenerated `artifacts/` (#127), Or's two fixes (#129, #130) and the recording made
+after them are on `main`, and the tag `v1.0` was moved to the merge of this file's last change (it had marked `f64f82c`,
+2026-12-03, and then `1926a4f`, 2026-12-04). Only the submission to
 the lecturer is left. The second-machine runs
 are recorded and in section 4.4. The reviews of 2026-11-30 to 2026-12-02 are done, and their numbers were recomputed
 ([checks_record.md](checks_record.md)). Submission: 2026-12-17.
@@ -22,7 +23,8 @@ as-installed run in #117 (merged), the approval of section 4.4, and the reviews 
 
 ## Or
 
-Nothing left. Done on 2026-12-03: the change requests on #77 and #78 were closed with an approving review that names
+Nothing left. Done on 2026-12-04: the symmetry check that can fail (#129) and the source rows that follow the
+date range (#130). Done on 2026-12-03: the change requests on #77 and #78 were closed with an approving review that names
 the fixes (#99, #100, #102) and the numbers measured after them.
 
 ## Ariel
@@ -34,8 +36,9 @@ the fixes (#99, #100, #102) and the numbers measured after them.
 ## Done on 2026-12-04
 
 The fixes of the external review (#125, Doron) and their follow-up (#126), `artifacts/` regenerated for the baseline's
-training time with Table 3.1 and the PDF (#127), the recording made again and watched by Ariel, Or and Doron, and the
-tag `v1.0` moved to the final commit.
+training time with Table 3.1 and the PDF (#127), the recording made again (#128), Or's symmetry check (#129) and
+source rows of the chosen date range (#130), the recording made a third time and watched by Ariel, Or and Doron, and
+the tag `v1.0` moved to the final commit.
 
 ## Done on 2026-12-03
 
