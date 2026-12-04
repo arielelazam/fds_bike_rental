@@ -27,6 +27,7 @@ import json
 import re
 import socket
 import subprocess
+import sys
 import time
 from pathlib import Path
 
@@ -412,7 +413,8 @@ async def run_demo(r: Recorder, v: dict, commit: str, downloads: Path):
     for model, label in labels.items():
         await r.check_row(left, [label, val[model]])
         await r.check_row(right, [label, m.loc[model, "mae"], m.loc[model, "rmse"], m.loc[model, "n_hours"]])
-    await r.point_at(left, dx=300, dy=90)
+    box = await left.bounding_box()
+    await r.point_at(left, dx=box["width"] - 40, dy=90)    # the empty end of Ridge's Default cell, beside "★ default"
     await r.hold(3.5)
     await r.check_row(left, [1, "★ default"])
     await r.hold(2.5)
@@ -573,6 +575,7 @@ def build_video(r: Recorder, out: Path) -> Path:
 
 
 async def main() -> None:
+    sys.stdout.reconfigure(encoding="utf-8")     # the caption summary holds "−" and "μ", which a Windows code page cannot print
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--repo", type=Path, default=Path(__file__).resolve().parents[1])
     ap.add_argument("--app-python", type=Path, help="Python that runs the app (default: <repo>/.venv)")

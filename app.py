@@ -794,6 +794,7 @@ def csv_bytes(df: pd.DataFrame) -> bytes:
 
 
 NUM2 = st.column_config.NumberColumn(format="%.2f")
+NUM3 = st.column_config.NumberColumn(format="%.3f")
 NUM0 = st.column_config.NumberColumn(format="%d")
 
 
@@ -815,7 +816,7 @@ def _section_scores(art: Artifacts, default_model: str | None) -> None:
         scores = test_score_summary(art.tables["metrics"], default_model)
         st.dataframe(
             scores, hide_index=True, use_container_width=True, key="test_summary",
-            column_config={"MAE": NUM2, "RMSE": NUM2, "Test hours": NUM0, "Training time (s)": NUM2},
+            column_config={"MAE": NUM2, "RMSE": NUM2, "Test hours": NUM0, "Training time (s)": NUM3},
         )
         missing = [MODEL_LABELS[m] for m, v in zip(MODEL_IDS, scores["MAE"]) if pd.isna(v)]
         if missing:
