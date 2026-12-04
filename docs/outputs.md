@@ -75,7 +75,7 @@ One row per model, scored on **all recorded test hours** (the same hours for eve
 | `mae` | Mean absolute error of `point` | rentals/hour | never |
 | `rmse` | Root mean squared error of `point` | rentals/hour | never |
 | `n_hours` | Number of test hours scored | hours | never |
-| `train_seconds` | Wall-clock seconds to fit the Preprocessor on the training hours **plus** the fit of the selected configuration. Excludes data loading, feature construction, the other validation candidates and prediction. The same text is saved as `training_time_definition` in the frozen config | seconds | never |
+| `train_seconds` | Wall-clock seconds to fit the selected configuration on the training hours, **plus** Preprocessor fit time for the four regression models (Ridge, Lasso, Poisson, Bayesian); the seasonal baseline ignores `Preprocessor`, so its time is fit only. Excludes data loading, feature construction, the other validation candidates and prediction. The same text is saved as `training_time_definition` in the frozen config | seconds | never |
 | `poisson_nll` | Mean over test hours of −log P(Y = y \| μ), natural log, computed as `-scipy.stats.poisson.logpmf(y, μ)` | nats per hour | every model except Poisson |
 
 ## `metrics_coverage.csv`

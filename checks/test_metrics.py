@@ -118,11 +118,21 @@ def test_every_count_lands_in_exactly_one_bin():
     p99 = edges[-2]
     probe = np.array([0, 1, p99 - 1e-9, p99, p99 + 1, 5000])
     k, prop = metrics.bin_proportions(probe, edges)
+    expected_k = np.zeros(21, dtype=int)
+    expected_k[0] = 2                                    # 0 and 1 land in the first bin [0, w)
+    expected_k[19] = 1                                   # just below p99: last regular bin
+    expected_k[20] = 3                                   # p99 and above: overflow [p99, +inf)
+    np.testing.assert_array_equal(k, expected_k)
+    np.testing.assert_allclose(prop, expected_k / len(probe))
     assert k.sum() == len(probe) and prop.sum() == pytest.approx(1.0)
-    idx = np.searchsorted(edges, probe, side="right") - 1
-    assert idx[0] == 0                                   # zero goes to the first bin
-    assert idx[2] == 19                                  # just below p99: last regular bin
-    assert (idx[3:] == 20).all()                         # p99 and above: overflow (left-closed bins)
+
+    # Interior boundary: left-closed [edges[5], edges[6])
+    k_b, prop_b = metrics.bin_proportions(np.array([edges[5] - 1e-9, edges[5]]), edges)
+    expected_b = np.zeros(21, dtype=int)
+    expected_b[4] = 1
+    expected_b[5] = 1
+    np.testing.assert_array_equal(k_b, expected_b)
+    np.testing.assert_allclose(prop_b, expected_b / 2)
 
 
 def test_total_variation_pdf_example():

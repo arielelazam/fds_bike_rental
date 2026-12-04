@@ -414,7 +414,6 @@ async def run_demo(r: Recorder, v: dict, commit: str, downloads: Path):
         await r.check_row(right, [label, m.loc[model, "mae"], m.loc[model, "rmse"], m.loc[model, "n_hours"]])
     await r.point_at(left, dx=300, dy=90)
     await r.hold(3.5)
-    await r.scroll_grid(left, left=400)      # the Rank and Default columns
     await r.check_row(left, [1, "★ default"])
     await r.hold(2.5)
     maes = {f"{m.loc[k, 'mae']:.2f}" for k in ("ridge", "lasso", "bayesian")}
@@ -422,7 +421,8 @@ async def run_demo(r: Recorder, v: dict, commit: str, downloads: Path):
         raise Mismatch(f"the caption says Ridge, Lasso and Bayesian have one rounded test MAE, saved: {maes}")
     r.say(f"Full test period, the same {m.loc['ridge', 'n_hours']:,} hours for every model. MAE: baseline "
           f"{m.loc['baseline', 'mae']:.2f}; Ridge, Lasso and Bayesian {maes.pop()} each; Poisson {m.loc['poisson', 'mae']:.2f}.")
-    await r.point_at(right, dx=515, dy=128)
+    await r.scroll_to(right, 220)
+    await r.point_at(right, dx=350, dy=110)
     await r.hold(7.5)
     r.say(f"Poisson probability score on the test period: mean −log P(Y = y | μ) = {m.loc['poisson', 'poisson_nll']:.4f}. "
           "It is shown for the Poisson model only.")

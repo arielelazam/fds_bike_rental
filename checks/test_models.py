@@ -114,6 +114,9 @@ def test_poisson_mean_is_exp_linear_and_intervals_use_ppf():
     np.testing.assert_array_equal(fc.upper80, poisson.ppf(0.90, fc.raw_mean))
     np.testing.assert_array_equal(fc.lower95, poisson.ppf(0.025, fc.raw_mean))
     np.testing.assert_array_equal(fc.upper95, poisson.ppf(0.975, fc.raw_mean))
+    for p, q in ((0.10, fc.lower80), (0.90, fc.upper80), (0.025, fc.lower95), (0.975, fc.upper95)):
+        assert (poisson.cdf(q, fc.raw_mean) >= p - 1e-12).all()
+        assert ((q == 0) | (poisson.cdf(q - 1, fc.raw_mean) < p)).all()
     assert (fc.lower95 <= fc.lower80).all() and (fc.upper80 <= fc.upper95).all()
     assert fc.var_noise is None and fc.var_total is None
 

@@ -33,8 +33,9 @@ then the full test period**.
 
 *Table 3.1 — Validation MAE (2012-05-01 – 2012-07-31) next to test MAE, RMSE, change against the baseline, RMSE/MAE
 and training time (test 2012-08-01 – 2012-12-31), in fixed model order. Training time (`train_seconds`) is the
-wall-clock time to fit the `Preprocessor` and the selected model on training hours (`artifacts/config.json →
-training_time_definition`). Sources: `artifacts/validation_results.csv`, `artifacts/metrics.csv`.*
+wall-clock time to fit the selected model on training hours, plus `Preprocessor` fit time for the four regression
+models (the seasonal baseline does not use `Preprocessor`; `artifacts/config.json → training_time_definition`).
+Sources: `artifacts/validation_results.csv`, `artifacts/metrics.csv`.*
 
 ![Default model actual vs. predicted rentals during the first seven test days](figures/actual_vs_predicted_first_test_week.png)
 

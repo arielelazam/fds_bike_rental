@@ -691,3 +691,22 @@ def test_entry_point_turns_a_blocked_stage_into_a_clear_exit(failure, expected, 
     monkeypatch.setattr("sys.argv", ["train_evaluate.py", "--config", str(ROOT / "config.json")])
     with pytest.raises(SystemExit, match=f"Pipeline blocked: .*{expected}"):
         te.main()
+
+
+def test_baseline_train_seconds_excludes_preprocessor_fit_time(hourly, tmp_path, monkeypatch):
+    """SeasonalBaseline ignores X / Preprocessor, so prep_seconds is added only to the four regression models."""
+    import time
+
+    orig_fit = StandInPreprocessor.fit
+
+    def slow_fit(self, train_raw):
+        if self.use_history:
+            time.sleep(0.05)
+        return orig_fit(self, train_raw)
+
+    monkeypatch.setattr(StandInPreprocessor, "fit", slow_fit)
+    te.run_pipeline(CONFIG, tmp_path / "out", stand_in_toolkit(hourly))
+    metrics_df = pd.read_csv(tmp_path / "out" / "metrics.csv").set_index("model")
+    assert metrics_df.loc["baseline", "train_seconds"] < 0.04
+    for model in ("ridge", "lasso", "poisson", "bayesian"):
+        assert metrics_df.loc[model, "train_seconds"] >= 0.045

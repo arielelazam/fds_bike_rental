@@ -115,9 +115,14 @@ search only α on validation. The small α values are included because the prior
 zero.
 
 *How the change was found.* The problem was noticed when the first full run was reviewed, after it had already
-printed its test coverage (61.5% at 80%, 74.6% at 95%; `ai_log.md` entry 8). The change rests on the argument above
-and was compared on validation only. No setting was chosen with test values, and the coverage in Section 3.2 is
-what the revised procedure delivers.
+printed its test coverage (61.5% at 80%, 74.6% at 95%; `ai_log.md` entry 8). In the same revision (`commit d968a4d`,
+PR #75, 2026-11-19), because every regularised family had also selected the smallest penalty in its initial grid on
+validation, all four penalty grids were extended downward by one decade (`Ridge` 0.1 → 0.01, `Lasso` 0.01 → 0.001,
+`Poisson` 10⁻⁴ → 10⁻⁵, `Bayesian` 0.001 → 0.0001) to check that validation MAE was flat at that boundary (`Ridge` 0.01
+vs 0.1: 50.2284 vs 50.2291). Both changes rest on the validation arguments above; no setting was chosen with test
+values, and the coverage in Section 3.2 is what the revised procedure delivers. We record this full sequence explicitly
+as a methodological limitation of the development process: both the σ² rule and the four grids were revised once after
+the initial run had printed test metrics, and then frozen permanently.
 
 ### Validation selection, tie rule and frozen default
 
@@ -147,7 +152,8 @@ Validation MAE is nearly flat at that end of each grid: the two smallest values 
 for Lasso, 0.0019 for Poisson and 0.0169 for Bayesian (`artifacts/validation_results.csv`). Smaller penalties were
 measured later, on validation only (`python scripts/penalty_sensitivity.py`: Ridge down to 10⁻⁵, Lasso 10⁻⁴, Poisson
 10⁻⁷, Bayesian 10⁻⁶). They would lower the validation MAE by at most 0.0001, 0.0027, 0.0002 and 0.0019, and Ridge
-(50.2283) would still be the lowest. Since the test results were already known by then, no setting was changed.
+(50.2283) would still be the lowest. After the one-time revision of `commit d968a4d` was frozen and regenerated, no
+further setting was changed when this later sensitivity check was run.
 
 The five models and the `Preprocessor` were written to `artifacts/models/` and the frozen selection to
 `artifacts/config.json`, and all were reloaded before the test replay. On the real `hour.csv`,
