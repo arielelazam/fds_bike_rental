@@ -25,11 +25,11 @@ then the full test period**.
 
 | Model | Selected setting (validation) | Validation MAE (2,208 h) | Test MAE (3,632 h) | Test RMSE (3,632 h) | $\Delta$ Test MAE vs. baseline | RMSE / MAE | Train time (s) |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Seasonal baseline | `—` | 123.8847 | 115.8183 | 162.5811 | — | 1.404 | 0.016 |
-| **Ridge regression (default ★)** | `alpha=0.01` | **50.2284** | **48.9555** | **73.4153** | −66.8628 (−57.73%) | 1.500 | 0.022 |
-| Lasso regression | `alpha=0.001` | 50.2313 | 48.9612 | 73.4192 | −66.8571 (−57.73%) | 1.500 | 1.504 |
-| Poisson count forecast | `alpha=1e-05` | 83.9609 | 86.6303 | 174.7038 | −29.1880 (−25.20%) | 2.017 | 0.081 |
-| Bayesian linear regression | `alpha=0.0001, sigma2=2349.13` | 50.2302 | 48.9569 | 73.4167 | −66.8614 (−57.73%) | 1.500 | 0.016 |
+| Seasonal baseline | `—` | 123.8847 | 115.8183 | 162.5811 | — | 1.404 | 0.004 |
+| **Ridge regression (default ★)** | `alpha=0.01` | **50.2284** | **48.9555** | **73.4153** | −66.8628 (−57.73%) | 1.500 | 0.019 |
+| Lasso regression | `alpha=0.001` | 50.2313 | 48.9612 | 73.4192 | −66.8571 (−57.73%) | 1.500 | 6.277 |
+| Poisson count forecast | `alpha=1e-05` | 83.9609 | 86.6303 | 174.7038 | −29.1880 (−25.20%) | 2.017 | 0.148 |
+| Bayesian linear regression | `alpha=0.0001, sigma2=2349.13` | 50.2302 | 48.9569 | 73.4167 | −66.8614 (−57.73%) | 1.500 | 0.020 |
 
 *Table 3.1 — Validation MAE (2012-05-01 – 2012-07-31) next to test MAE, RMSE, change against the baseline, RMSE/MAE
 and training time (test 2012-08-01 – 2012-12-31), in fixed model order. Training time (`train_seconds`) is the
@@ -54,9 +54,9 @@ hundreds of rentals.
 Poisson cuts test MAE by 25% against the baseline (86.63), but stays about 38 above the linear models. Its RMSE is
 worse than the baseline's (174.70 vs 162.58, +7.5%).
 
-All five models fit in under two seconds. These are single wall-clock runs on one Windows computer and vary between
-runs (Lasso took 1.50 s in the committed run and 0.78 s in the one committed before it, with unchanged Lasso code),
-so only their order of magnitude is meaningful.
+The baseline, Ridge, Poisson and Bayesian fit in under 0.2 seconds; Lasso is the slowest. These are single wall-clock
+runs on one Windows computer and vary between runs (Lasso took 6.28 s in the committed run and 1.50 s in the
+one committed before it, with unchanged Lasso code), so only their order of magnitude is meaningful.
 
 ### Why MAE and RMSE differ, especially for Poisson
 
