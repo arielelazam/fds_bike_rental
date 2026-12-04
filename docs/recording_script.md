@@ -4,9 +4,9 @@ PDF p.25 §3: "Include an approximately three-minute recording showing a forecas
 input/source-time table, model comparison, one error inspection and a CSV download. It should demonstrate the
 submitted app running with its saved models/results."
 
-**The recording:** [reports/demo_recording.mp4](../reports/demo_recording.mp4), 3:14, 1920×1080, 8.2 MB, no sound.
-Recorded on 2026-12-04 from `d5aa2ae` (branch `ariel/7.6-rerecord`, after #125 and #127); committed at Ariel's
-decision. The first recording (2026-12-01, `e87459f`) was replaced because #125 changed the screens it shows.
+**The recording:** [reports/demo_recording.mp4](../reports/demo_recording.mp4), 3:13, 1920×1080, 8.3 MB, no sound.
+Recorded on 2026-12-04 from `main` at `fd872df` (after #129 and #130); committed at Ariel's decision. It replaces two
+earlier takes: 2026-12-01 at `e87459f`, and 2026-12-04 at `d5aa2ae`; #125 and then #130 changed the screens they show.
 
 ## How it was made
 
@@ -27,21 +27,21 @@ Headless Chrome has no window frame, so no browser bar is seen.
 | Time | On screen | p.25 §3 |
 | --- | --- | --- |
 | 0:00 | Opening card; the saved files the app found | saved models/results |
-| 0:14 | 2012-08-01 08:00, Ridge: forecast 664.38, intervals Unavailable | forecast |
-| 0:40 | Inputs used, with the source time of each input; the forecast agrees with `predictions.csv` | input/source-time table |
+| 0:13 | 2012-08-01 08:00, Ridge: forecast 664.38, intervals Unavailable | forecast |
+| 0:39 | Inputs used, with the source time of each input; the forecast agrees with `predictions.csv` | input/source-time table |
 | 1:03 | Reveal: recorded count 681, signed error +16.62 | revealed count |
 | 1:14 | Changing to the Bayesian model clears the result; 664.37, intervals, three variances | |
 | 1:38 | Validation and test scores of the five models, Poisson score, actual vs predicted | model comparison |
 | 2:14 | 168 displayed rows downloaded, and the file as text | CSV download |
-| 2:26 | Bayesian 80% interval coverage, 72.3% | |
-| 2:42 | Largest error: 2012-10-02 08:00, recorded 134, forecast 547.80, and its inputs | error inspection |
+| 2:25 | Bayesian 80% interval coverage, 72.3% | |
+| 2:41 | Largest error: 2012-10-02 08:00, recorded 134, forecast 547.80, and its inputs | error inspection |
 
 No cause is named for the error: PDF p.21 forbids inventing events, and the screen shows only what the model received.
 
 ## Recording again
 
-Needed only if `app.py`, the model code or `artifacts/` change after `d5aa2ae`. Check with
-`git diff --stat d5aa2ae -- app.py data.py features.py models.py train_evaluate.py artifacts`.
+Needed only if `app.py`, the model code or `artifacts/` change after `fd872df`. Check with
+`git diff --stat fd872df -- app.py data.py features.py models.py train_evaluate.py artifacts`.
 
 It needs Windows, Chrome, ffmpeg on the PATH, the project's `.venv` and `data/raw/hour.csv` (README), and a clean checkout:
 
