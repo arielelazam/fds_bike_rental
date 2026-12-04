@@ -282,8 +282,8 @@ def hour_workingday_means(hourly: pd.DataFrame) -> pd.DataFrame:
 def _section_source(art: Artifacts, hourly: pd.DataFrame) -> None:
     st.subheader("1 · Source rows and fields")
     st.caption("UCI Bike Sharing, hour.csv (Capital Bikeshare, 2011–2012). Weather fields keep the dataset's "
-               "normalised units. Leaking/index columns are removed on load and listed below as excluded.")
-    st.dataframe(hourly.head(8).reset_index(), hide_index=True, key="source_rows")
+               "normalised units. Leaking/index columns are removed on load and listed below as excluded. "
+               "The source rows of the date range you choose are listed in section 2.")
     with st.expander("Field definitions"):
         st.dataframe(FIELD_DEFINITIONS, hide_index=True, key="field_definitions")
 
@@ -313,6 +313,9 @@ def _section_audit(art: Artifacts, hourly: pd.DataFrame) -> None:
     st.caption(f"Selected range {label}. A missing hour has no row in hour.csv: it is shown as a gap, "
                "never as zero, and is neither forecast nor scored. Duplicate rows (first occurrence kept) and "
                "rows with an invalid count are removed on load, by the same rules as data_audit.csv.")
+    st.markdown(f"**Source rows in this range** · {label} · {len(in_range):,} recorded hours "
+                "(as loaded: leaking columns removed; a missing hour has no row)")
+    st.dataframe(in_range.reset_index(), hide_index=True, key="source_rows", height=280)
     if len(dropped):
         with st.expander(f"Rows removed on load in this range ({len(dropped)})"):
             st.dataframe(dropped, hide_index=True, key="dropped_rows")

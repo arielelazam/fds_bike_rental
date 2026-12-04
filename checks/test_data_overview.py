@@ -166,6 +166,19 @@ def test_audit_download_is_data_audit_csv(monkeypatch, dummy_dir):
     assert content == (dummy_dir / "data_audit.csv").read_bytes()
 
 
+def test_source_rows_follow_the_selector(monkeypatch, dummy_dir, hourly):
+    """PDF p.1 "Browse observed hours", p.3 "Data overview shows source rows": the rows table lists the recorded
+    hours of the chosen range (not a fixed first few rows), with the values of hour.csv."""
+    at = open_overview(monkeypatch, dummy_dir)
+    assert len(table(at, "timestamp")) == 17_379                            # default: the full range
+    at.date_input(key="overview_range").set_value((dt.date(2012, 10, 29), dt.date(2012, 10, 30))).run()
+    rows = table(at, "timestamp")
+    expected = hourly.loc["2012-10-29":"2012-10-30 23:00"]                   # 12 recorded hours, 36 missing
+    assert len(rows) == len(expected) == 12
+    assert rows["timestamp"].dt.strftime("%Y-%m-%d %H:%M").tolist() == expected.index.strftime("%Y-%m-%d %H:%M").tolist()
+    assert rows["cnt"].tolist() == expected["cnt"].tolist()
+
+
 def test_source_rows_never_show_leaking_columns(monkeypatch, dummy_dir):
     rows = table(open_overview(monkeypatch, dummy_dir), "timestamp")
     assert not {"casual", "registered", "instant"} & set(rows.columns)
