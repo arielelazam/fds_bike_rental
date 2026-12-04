@@ -337,3 +337,28 @@ new `.venv`, `python -m pip install -r requirements.txt` and `python scripts/dow
   metrics.py train_evaluate.py config.json artifacts requirements.txt constraints.txt` is empty in both runs.
 - Run 2 was made on the branch before this record was added to it; the commit that adds it changes only this file.
 
+---
+
+## External review of `v1.0` and its fixes (2026-12-04)
+
+Doron had `v1.0` (`f64f82c`) reviewed and fixed the findings in #125: two checks that only repeated the code they test
+(the Poisson interval and the histogram bin), the disclosure that `d968a4d` also extended the four penalty grids after
+the first run had printed test metrics (report 2.5, `ai_log.md` entry 8), the app layout (the "nominal 80%" label hidden
+by the bars, tables side by side), the baseline's training time (it no longer includes the `Preprocessor` fit, which the
+baseline does not use), and the report-number checks, which now check only the form of the training times.
+
+**Review of #125 by the assistant, before the merge (2026-12-04):**
+
+- `d968a4d` (2026-11-19) does change all four grids in the same commit as the σ² rule, and its message gives Ridge
+  0.01 vs 0.1 = 50.2284 vs 50.2291; `artifacts/validation_results.csv` has 50.228369 and 50.229092.
+- On the PR head (`ba31d4c`): `python -m pytest checks -W error::UserWarning` → 279 passed in 428.01 s, 0 failed,
+  0 skipped; `ruff check .` → All checks passed!; `train_evaluate.py`, then `checks/test_report_numbers.py` without
+  restoring → 29 passed; the rerun changed only `artifacts/metrics.csv` and `artifacts/config.json`, and the baseline's
+  `train_seconds` was 0.008853 s.
+- Found and fixed in the follow-up PR, with Ariel's agreement: README times that were not in this record (replaced by
+  recorded ones); `ai_log.md` entry 8 extended without a date, and saying that PROJECT_PLAN §7 states the grid change
+  (it records only the Bayesian grid); the text check of "Lasso took … s in the committed run" reduced to a fragment
+  that tested nothing (now it checks the form of the sentence).
+- Still to do: regenerate `artifacts/` for the new baseline time (with the report's time cells and the PDF), record
+  the video again for the new layout, and move the tag `v1.0` to the final commit.
+
