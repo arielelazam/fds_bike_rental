@@ -381,4 +381,6 @@ baseline does not use), and the report-number checks, which now check only the f
   that tested nothing (now it checks the form of the sentence).
 - Still to do: regenerate `artifacts/` for the new baseline time (with the report's time cells and the PDF), record
   the video again for the new layout, and move the tag `v1.0` to the final commit.
+  - *Done on 2026-12-04:* `artifacts/` in #127 (only `train_seconds` and the time definition changed), the recording
+    in its second take (section 7.6 above), and the tag `v1.0` moved to the merge of that PR.
 
