@@ -306,8 +306,7 @@ Team rules:
   every regularised family had selected the smallest penalty in its initial grid on validation, each of the four
   penalty grids was also extended downward by one decade (`Ridge` 0.1→0.01, `Lasso` 0.01→0.001, `Poisson`
   1e-4→1e-5, `Bayesian` 1e-3→1e-4) to confirm that validation MAE was flat at that boundary (the commit message:
-  Ridge 0.01 vs 0.1, 50.2284 vs 50.2291). Report section 2.5 states this; PROJECT_PLAN.md §7 records only the new
-  Bayesian grid.
+  Ridge 0.01 vs 0.1, 50.2284 vs 50.2291). Report section 2.5 and PROJECT_PLAN.md §7 (updated 2026-12-15) state this.
 - **Code reference:** `config.json` (`hyperparameter_grids.bayesian`), `train_evaluate.py` (`candidate_grid`,
   `estimate_sigma2_base`, frozen key `bayesian_sigma2_estimate`), `checks/test_pipeline.py`
   (`test_bayesian_candidates_share_the_training_sigma2_estimate`); PR #75.
