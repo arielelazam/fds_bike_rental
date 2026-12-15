@@ -76,8 +76,8 @@ the 338 pulled the forecast down. Second, the 17:00 weight (+71.40) is added the
 
 **Observed evidence.** Rank 5, a Tuesday working day at 08:00, exactly one week after Case 1. At 07:00 the file
 shows `weathersit = 1` and 362 rentals (102 more than a week before), `temp` 0.38, `hum` 0.83 and `windspeed`
-0.2537; at 08:00 demand reached 713 (`weathersit = 2`). Both longer lags were unusually low, and the recorded
-fields show why:
+0.2537; at 08:00 demand reached 713 (`weathersit = 2`). Both longer lags were unusually low; the recorded fields for
+those two hours show:
 
 - the day-before hour, 2012-10-08 08:00 (397 rentals), is marked `holiday = 1, workingday = 0`;
 - the week-before hour is Case 1 itself (134 rentals, `weathersit = 3`).

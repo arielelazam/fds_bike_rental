@@ -4,7 +4,8 @@
 
 Every selected penalty is the smallest one in its grid. This measures smaller ones, on validation only: the test period
 is cut off before any input is built. It selects nothing, writes no file and changes no frozen setting: the choices in
-artifacts/config.json were made from the tested grids before any test hour was scored.
+artifacts/config.json were frozen after the one-time revision of commit d968a4d (report section 2.5) and were not
+changed by this later sensitivity check.
 """
 from __future__ import annotations
 
