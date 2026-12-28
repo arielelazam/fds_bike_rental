@@ -219,3 +219,15 @@ def test_metrics_csv_agrees_with_predictions_csv(dummy_dir, which):
         assert metrics.loc[model, "n_hours"] == len(g)
         assert metrics.loc[model, "mae"] == pytest.approx(np.abs(g["actual"] - g["point"]).mean(), rel=1e-12)
         assert metrics.loc[model, "rmse"] == pytest.approx(np.sqrt(((g["actual"] - g["point"]) ** 2).mean()), rel=1e-12)
+
+
+def test_validation_tables_use_four_decimals_and_explain_unrounded_ranking(monkeypatch, dummy_dir):
+    """Both validation tables show 4 decimal places so the ranking is visible, and the caption explains unrounded ranking."""
+    at = open_compare(monkeypatch, dummy_dir)
+    val_tables = [df for df in at.dataframe if "Validation MAE" in df.value.columns]
+    assert len(val_tables) == 2
+    for df in val_tables:
+        col_cfg = json.loads(df.proto.columns)
+        assert col_cfg["Validation MAE"]["type_config"]["format"] == "%.4f"
+    captions = " ".join(c.value for c in at.caption)
+    assert "unrounded validation MAE" in captions and "negligible in practice" in captions

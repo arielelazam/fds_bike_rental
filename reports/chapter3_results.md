@@ -16,9 +16,11 @@ artifacts/models/preprocessing.json (secondary summaries over predictions.csv ar
 ## 3.1 Five-model point errors and validation vs. test ranking
 
 The three linear models cut the baseline's test MAE by 58%, Poisson by 25%, and the test ranking repeats the
-validation ranking. All five models were frozen after validation selection (`artifacts/config.json`) and replayed
-without retraining on the same 3,632 observed test hours (2012-08-01 to 2012-12-31); the 40 missing hours are
-excluded, never filled with zero. Point forecasts are not rounded. Ridge, Lasso and Bayesian point forecasts are
+validation ranking. All five models were frozen after validation selection (`artifacts/config.json`) before the second
+test run and replayed without retraining on the same 3,632 observed test hours (2012-08-01 to 2012-12-31); because the
+original run had already scored these hours before the revision of `commit d968a4d`, the revised test scores below are
+labelled **exploratory** until confirmed on unseen hours (Section 2.5, Table 2.5b); the 40 missing hours are excluded,
+never filled with zero. Point forecasts are not rounded. Ridge, Lasso and Bayesian point forecasts are
 clipped at zero, which happens on 160 test hours for Ridge and Bayesian and 161 for Lasso; baseline and Poisson
 means are never negative. The app shows both tables under **Compare models → 1 · Model selection on validation,
 then the full test period**.
@@ -81,7 +83,9 @@ and large squared errors.
 ### Validation selection vs. test ranking
 
 Ridge is the default only because it had the lowest validation MAE (50.2284), ahead of Bayesian by 0.0018 and Lasso
-by 0.0029. All settings and the default were frozen in `artifacts/config.json` before any test score was computed.
+by 0.0029. All revised settings and the default were frozen in `artifacts/config.json` before the second test run was
+computed; as noted in Section 2.5 (Table 2.5b), these revised test scores are exploratory because the same 3,632 test
+hours were already scored in the initial run.
 
 On test the order happens to stay the same: Ridge < Bayesian < Lasso < Poisson < baseline. That is an observation
 after the fact, not the reason Ridge was chosen. The 0.0014 test gap between Ridge and Bayesian is negligible, and
@@ -143,14 +147,16 @@ working days (26% / 39%). It under-covers at every hour of the day (Figure 3.2).
 (1.3%), 07:00 (2.0%), 17:00 (7.2%), 09:00 (7.9%) and 08:00 (8.6%), and highest at 04:00 (60%). A single hour has
 only about 150 test hours, so these rates are noisier than the totals.
 
-Two observed facts fit this. First, the counts are heavily overdispersed: the Pearson dispersion
-(1/n)Σ(y − μ)²/μ is 37.66 on validation and 42.40 on test (`python scripts/report_diagnostics.py`; `ai_log.md`
-entry 9), against about 1 for a well-specified Poisson model. Because the Poisson standard deviation is only √μ,
-its mean 80% width (37.47) is under a third of the Bayesian width (124.58). Second, large errors in the mean move
-the whole interval away from the outcome at rush hours: on 2012-08-01 08:00 Poisson forecasts 1,018.40 with an 80%
-interval of [978, 1059], and 681 rentals were recorded. *Hypothesis:* both causes contribute; an overdispersed
-count model (such as the negative binomial) with transformed lagged counts would address both, which Chapter 4
-proposes as a validation exercise.
+Two observed facts relate to this, and they cannot be separated from the Pearson statistic alone. First, the Pearson
+statistic (1/n)Σ(y − μ)²/μ is 37.66 on validation and 42.40 on test (`python scripts/report_diagnostics.py`;
+`ai_log.md` entry 9), against about 1 for a well-specified Poisson model. Excess variation (overdispersion) beyond
+Var(Y | x) = μ is one possible cause, and because the Poisson standard deviation is only √μ, its mean 80% width
+(37.47) is under a third of the Bayesian width (124.58). Second, errors in the predicted mean also raise the Pearson
+statistic and shift the whole interval away from the outcome: on working days at 18:00 across the 64 validation hours,
+Poisson predicts an average of 1,147.01 rentals against an actual mean of 700.83 (`python scripts/revision_diagnostics.py`),
+and on 2012-08-01 08:00 Poisson forecasts 1,018.40 with an 80% interval of [978, 1059], and 681 rentals were
+recorded. *Hypothesis:* both mean misspecification and excess variation contribute; Section 4.2 (Mode 2) separates
+their validation effects by testing `log(1 + count)` count lags before comparing interval families.
 
 ### Bayesian intervals against the Gaussian variance assumption
 

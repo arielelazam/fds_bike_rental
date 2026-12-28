@@ -774,9 +774,37 @@ def test_text_4_2_failure_modes_and_4_3():
               f"cover {night * 100:.1f}–100% of overnight hours (00:00–05:00) but only {hour(9):.2%} at 09:00 and {hour(17):.2%} at 17:00, and {n80} test hours",
               f"the residual variance is {var[0]:,.2f}, {var[0] / SIGMA2:.2f} times σ² ({var[1]:,.2f}, {var[1] / SIGMA2:.2f} times, on test), and the 80% and "
               f"95% intervals cover {cover[0]:.2%} and {cover[1]:.2%} of validation hours",
-              f"({n80} test hours at 80%, {n95:,} at 95%)", f"(Pearson dispersion {disp[0]:.2f} on validation, {disp[1]:.2f} on test), which fits the "
-              f"{P[0]:.2%} / {P[1]:.2%} test coverage",
+              f"({n80} test hours at 80%, {n95:,} at 95%)",
+              f"Pearson statistic is {disp[0]:.2f} on validation and {disp[1]:.2f} on test, and test coverage is {P[0]:.2%} / {P[1]:.2%}",
               f"(training σ² {SIGMA2:,.2f} against a test residual variance of {var[1]:,.2f})",
               f"current Poisson (validation MAE {val_mae('poisson'):.2f})", f"current Bayesian model (validation MAE {val_mae('bayesian'):.2f})",
               f"frozen Ridge (validation MAE {val_mae('ridge'):.2f})")
     assert max(hour(k) for k in range(6)) == 1.0
+
+
+def test_revision_diagnostics_tables_match_report():
+    """Verify Table 2.5b (original vs revised Bayesian run) and Table 4.2 (Poisson log(1+count) validation check)."""
+    spec = importlib.util.spec_from_file_location("revision_diagnostics", ROOT / "scripts" / "revision_diagnostics.py")
+    script = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(script)
+    res = script.run_diagnostics()
+
+    orig, rev = res["bayesian"]
+    assert table("2b", "Bayesian 95% intervals (test, 3,632 h)") == [
+        ["Original rule (alpha=0.001, σ² = 0.5 × base)", f"{orig['covered_95']:,} / {orig['n']:,}",
+         f"{orig['coverage_95']:.2%}", f"{orig['width_95']:.2f}", "Original test run"],
+        ["Revised rule (alpha=0.0001, σ² = base)", f"{rev['covered_95']:,} / {rev['n']:,}",
+         f"{rev['coverage_95']:.2%}", f"{rev['width_95']:.2f}", "Exploratory (revised run)"],
+    ]
+
+    p_orig, p_log = res["poisson_log"]
+    assert table("4", "Validation comparison (2,208 h, α = 10⁻⁵)") == [
+        ["Original counts", f"{p_orig['mae']:.2f} rentals", f"{p_orig['pearson']:.2f}", f"{p_orig['coverage_95']:.2%}"],
+        ["log(1 + count) on 1 h, 24 h, 168 h lags", f"{p_log['mae']:.2f} rentals",
+         f"{p_log['pearson']:.2f}", f"{p_log['coverage_95']:.2%}"],
+    ]
+
+    w = res["poisson_w18"]
+    assert_in("3", f"across the {w['n']} validation hours, Poisson predicts an average of {w['pred_mean']:,.2f} rentals "
+              f"against an actual mean of {w['actual_mean']:.2f}")
+    assert_in("4", f"working-day 18:00 validation mean forecast {w['pred_mean']:,.2f} vs actual {w['actual_mean']:.2f}")
