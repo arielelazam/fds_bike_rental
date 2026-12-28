@@ -399,8 +399,9 @@ async def run_demo(r: Recorder, v: dict, commit: str, downloads: Path):
     # -- 3: model comparison ------------------------------------------------------------------------------
     r.tag = "3 · Compare models"
     val, m = v["val"], v["metrics"]
-    r.say(f"The default was chosen on validation only. Validation MAE: Ridge {val['ridge']:.4f}, Lasso {val['lasso']:.4f}, "
-          f"Bayesian {val['bayesian']:.4f}, Poisson {val['poisson']:.2f}, baseline {val['baseline']:.2f}.")
+    short = {"baseline": "baseline", "ridge": "Ridge", "lasso": "Lasso", "poisson": "Poisson", "bayesian": "Bayesian"}
+    ranked = ", ".join(f"{short[k]} {val[k]:.4f}" for k in val.sort_values(kind="stable").index)   # the Rank column's order
+    r.say(f"The default was chosen on validation only. Validation MAE, lowest first: {ranked}.")
     await r.scroll_to(page.get_by_role("heading", name="Forecast one hour"), 120)
     await r.click(side.locator("label", has_text="Compare models"))
     await page.get_by_role("heading", name="Compare models").wait_for()
