@@ -7,7 +7,7 @@ submitted app running with its saved models/results."
 **The recording:** [reports/demo_recording.mp4](../reports/demo_recording.mp4), 3:07, 1920×1080, 10.1 MB, no sound.
 Recorded on 2026-12-28 from `4e4e0c0` (`main` after #133, plus the caption change of #134); committed at Or's decision.
 It replaces three earlier takes: 2026-12-01 at `e87459f`, 2026-12-04 at `d5aa2ae`, and 2026-12-04 at `fd872df`. #125,
-#130 and then #133 (the lecturer's improvement 03: validation MAE to 4 decimals) changed the screens they show.
+#130 and then #133 (validation MAE to 4 decimals on Compare models) changed the screens they show.
 
 ## How it was made
 

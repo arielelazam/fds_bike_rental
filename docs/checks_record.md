@@ -296,10 +296,10 @@ model), `checks/test_compare_models.py` (download equals the displayed rows) and
 
 ## 7.6 Screen recording, fourth take (2026-12-28)
 
-- **Why:** the lecturer's assessment (97/100) asked for three improvements, made in #133 (Doron). Improvement 03 changed
-  Compare models: both validation tables show the MAE to 4 decimals, with a caption saying the ranking uses unrounded
-  scores. The third take showed the old 2-decimal table. #134 (Or) also changed the recording's caption at that screen
-  to list the validation MAE in ranking order (Ridge 50.2284, Bayesian 50.2302, Lasso 50.2313), to 4 decimals.
+- **Why:** #133 (Doron) changed Compare models: both validation tables show the MAE to 4 decimals, with a caption saying
+  the ranking uses unrounded scores. The third take showed the old 2-decimal table. #134 (Or) also changed the
+  recording's caption at that screen to list the validation MAE in ranking order (Ridge 50.2284, Bayesian 50.2302,
+  Lasso 50.2313), to 4 decimals.
 - **What:** `scripts/record_demo.py` in Or's working copy of the branch `or/7.6-caption-ranking-order` at `4e4e0c0`
   (`main` at `9bb1856` plus the caption change), clean status, on Or's computer (Windows 11 Pro 10.0.26300, Python
   3.13.17, Chrome 159.0.8154.113, ffmpeg 9.1). Result: `reports/demo_recording.mp4`, 186.77 s, 10,122,872 bytes,
@@ -309,7 +309,7 @@ model), `checks/test_compare_models.py` (download equals the displayed rows) and
   no error, no personal details, no value under the cursor. The opening card shows `4e4e0c0`. Compare models shows
   50.2284 / 50.2302 / 50.2313 with ranks 1 / 2 / 3 and the unrounded-ranking caption. "nominal 80%" is visible with the
   Bayesian model.
-- **Watched in full:** not yet. The team watches it before #134 is merged.
+- **Watched in full:** Ariel, Or and Doron watched the new video (reported by Doron, 2026-12-28).
 
 ---
 
@@ -415,10 +415,4 @@ baseline does not use), and the report-number checks, which now check only the f
   recorded ones); `ai_log.md` entry 8 extended without a date, and saying that PROJECT_PLAN §7 states the grid change
   (it records only the Bayesian grid); the text check of "Lasso took … s in the committed run" reduced to a fragment
   that tested nothing (now it checks the form of the sentence).
-- Still to do: regenerate `artifacts/` for the new baseline time (with the report's time cells and the PDF), record
-  the video again for the new layout, and move the tag `v1.0` to the final commit.
-  - *Done on 2026-12-04:* `artifacts/` in #127 (only `train_seconds` and the time definition changed), the recording
-    in its second take (section 7.6 above), and the tag `v1.0` moved to the merge of that PR. After that, #129 and #130 (Or) were
-    merged (281 passed on `main` at `fd872df`), the recording was made a third time, and the tag moved again, to the
-    merge of the PR that holds the third take.
 
