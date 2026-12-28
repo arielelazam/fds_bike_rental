@@ -122,29 +122,47 @@ change at a time. Compare each on the 2,208 validation hours with the frozen Rid
 the hourly residuals at 07:00–09:00 and 16:00–19:00. Keep a change only if it lowers validation MAE, reduces the
 commute-hour bias and passes every time-availability check.
 
-### Mode 2: Poisson mean blow-up and under-coverage from overdispersion
+### Mode 2: Poisson mean blow-up and under-coverage
 
 **Observed failure.** Poisson's test RMSE is worse than the baseline's (174.70 vs 162.58), with 207 test forecasts
 above 1,000, up to 2,531.51 (`python scripts/report_diagnostics.py`). Its negative log-probability is 25.71
 nats/hour, and its 80% and 95% intervals cover only 23.46% and 34.77% of test hours. Validation shows the same:
-MAE 83.96 (Ridge 50.23) and Pearson dispersion 37.66 (42.40 on test). The under-coverage fits strong
-overdispersion against Var = μ; a misspecified log-link mean probably adds to it (*hypothesis*).
+MAE 83.96 (Ridge 50.23) and Pearson dispersion 37.66 (42.40 on test). Because the Pearson statistic rises both from
+errors in the mean (e.g., working-day 18:00 validation mean forecast 1,147.01 vs actual 700.83) and from excess
+variation beyond Var = μ, excess variation is a **possible cause** alongside log-link mean misspecification
+(*hypothesis*).
 
-**Proposed change.** Two changes, tested separately and together:
+**Proposed change and validation-only check.** Two changes, separated so mean errors are not confounded with interval
+width:
 
-1. replace the raw count lags in the log-link design with log(1 + count) before the training-only standardisation,
-   so a rise in recent counts scales μ proportionally rather than exponentially;
-2. replace the Poisson interval law with a negative binomial (Var = μ + μ²/κ), with κ estimated on training data
-   only.
+1. replace the raw count lags (`previous_hour_count`, `previous_day_count`, `previous_week_count`) in the log-link
+   design with `log(1 + count)` before the training-only standardisation, so a rise in recent counts scales μ
+   proportionally rather than exponentially;
+2. keeping those improved means fixed, compare Poisson intervals against negative binomial intervals
+   (Var = μ + μ²/κ, with κ estimated on training data only).
+
+Testing step 1 on validation only (penalty kept at α = 10⁻⁵, fitted on training, scored on the same 2,208 validation
+hours; frozen models unchanged; `python scripts/revision_diagnostics.py`) shows that a better mean alone lowers the
+Pearson statistic from 37.66 to 14.73; the remaining value still mixes both causes:
+
+| Validation comparison (2,208 h, α = 10⁻⁵) | Mean absolute error | Pearson statistic | 95% coverage |
+| --- | ---: | ---: | ---: |
+| Original counts | 83.96 rentals | 37.66 | 34.78% |
+| `log(1 + count)` on 1 h, 24 h, 168 h lags | 43.86 rentals | 14.73 | 48.69% |
+
+*Table 4.2 — Validation-only comparison of original vs. log-transformed count lags for Poisson (`α = 10⁻⁵`, 2,208
+validation hours; `python scripts/revision_diagnostics.py`). Cutting mean error by 48% drops the Pearson statistic
+from 37.66 to 14.73, yet 95% Poisson intervals still miss over half the counts.*
 
 **Affected code.** `features.py` (an option for log-transformed lags), `models.py` (`PoissonModel` and
 `poisson_interval`, or a negative binomial class with its own quantiles), `metrics.py` (negative binomial
 log-probability), `train_evaluate.py` (`candidate_grid`, `run_pipeline`), and `checks/test_models.py`,
 `checks/test_numerical.py`.
 
-**Validation exercise.** Fit on training and compare with the current Poisson (validation MAE 83.96) on four
-validation measures together: MAE, discrete negative log-probability, the largest μ (the extreme over-forecasts
-should disappear), and 80%/95% coverage with mean width.
+**Validation exercise.** Fit on training and compare with the current Poisson (validation MAE 83.96). First verify
+step 1 on validation MAE, discrete negative log-probability and the largest μ. Then, to test whether wider intervals
+help after fixing the mean, hold the new `log(1 + count)` means fixed and compare Poisson and negative binomial
+intervals on validation coverage (80% and 95%) and mean width.
 
 ### Mode 3: One noise variance for every hour in the Bayesian model
 
@@ -185,9 +203,11 @@ Four assumptions limit how the forecasts should be read.
    endpoints (878 test hours at 80%, 1,097 at 95%) avoids distorting the Gaussian intervals and shows where the
    constant-variance assumption fails: at low overnight counts and at high commute peaks (Section 3.2).
 3. **Poisson variance equal to the mean, with μ treated as known (PDF pp.10, 14, 17).** The Poisson model forces
-   Var(Y | x) = μ(x) and ignores the uncertainty in μ when computing quantiles and log-probabilities. The counts are
-   strongly overdispersed (Pearson dispersion 37.66 on validation, 42.40 on test), which fits the 23.46% / 34.77%
-   test coverage; a misspecified log-link mean probably contributes (*hypothesis*).
+   Var(Y | x) = μ(x) and ignores the uncertainty in μ when computing quantiles and log-probabilities. The Pearson
+   statistic is 37.66 on validation and 42.40 on test, and test coverage is 23.46% / 34.77%. Excess variation beyond
+   Var(Y | x) = μ is one possible cause, but errors in the predicted mean also inflate the Pearson statistic and shift
+   intervals off centre (Section 3.2; in Mode 2 above, log-transforming the count lags lowers the validation Pearson
+   statistic from 37.66 to 14.73 while 95% coverage remains 48.69%).
 4. **Training-only parameters while demand grows (PDF pp.5, 20).** Medians, scaling, regression weights and the
    Bayesian σ² all stay as fitted on 2011-01-01 to 2012-04-30, and the year is not an input. The lagged counts let
    point forecasts follow the higher 2012 demand without refitting, but the fixed error variance (training σ²

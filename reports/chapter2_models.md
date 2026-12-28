@@ -115,14 +115,28 @@ search only α on validation. The small α values are included because the prior
 zero.
 
 *How the change was found.* The problem was noticed when the first full run was reviewed, after it had already
-printed its test coverage (61.5% at 80%, 74.6% at 95%; `ai_log.md` entry 8). In the same revision (`commit d968a4d`,
+printed its test coverage (61.54% at 80%, 74.56% at 95%; `ai_log.md` entry 8). In the same revision (`commit d968a4d`,
 PR #75, 2026-11-19), because every regularised family had also selected the smallest penalty in its initial grid on
 validation, all four penalty grids were extended downward by one decade (`Ridge` 0.1 → 0.01, `Lasso` 0.01 → 0.001,
 `Poisson` 10⁻⁴ → 10⁻⁵, `Bayesian` 0.001 → 0.0001) to check that validation MAE was flat at that boundary (`Ridge` 0.01
-vs 0.1: 50.2284 vs 50.2291). Both changes rest on the validation arguments above; no setting was chosen with test
-values, and the coverage in Section 3.2 is what the revised procedure delivers. We record this full sequence explicitly
-as a methodological limitation of the development process: both the σ² rule and the four grids were revised once after
-the initial run had printed test metrics, and then frozen permanently.
+vs 0.1: 50.2284 vs 50.2291). Both changes rest on validation arguments and were fixed before the **second** test run;
+however, because the same 3,632 test hours had already been scored in the original run, they cannot independently
+confirm the revised settings. We therefore report the two runs separately below and label the revised test run as
+**exploratory** until it can be tested on unseen hours.
+
+| Bayesian 95% intervals (test, 3,632 h) | Counts covered | Coverage | Mean width (rentals) | Status |
+| --- | ---: | ---: | ---: | --- |
+| Original rule (`alpha=0.001`, σ² = 0.5 × base) | 2,708 / 3,632 | 74.56% | 134.72 | Original test run |
+| Revised rule (`alpha=0.0001`, σ² = base) | 3,038 / 3,632 | 83.65% | 190.52 | Exploratory (revised run) |
+
+*Table 2.5b — Separate test results for the original Bayesian selection rule and the revised rule (2012-08-01 –
+2012-12-31; `python scripts/revision_diagnostics.py`). The revised 95% intervals covered 330 more counts, but were
+also 55.80 rentals wider on average (at 80%: 2,235 → 2,626 covered, 61.54% → 72.30%, width 88.09 → 124.58).*
+
+Extending the four penalty grids in `commit d968a4d` barely moved point test MAE (`python scripts/revision_diagnostics.py`):
+Ridge (`α = 0.1 → 0.01`) moved from 48.9561 to 48.9555, Lasso (`0.01 → 0.001`) from 49.0157 to 48.9612, Poisson
+(`10⁻⁴ → 10⁻⁵`, exact Newton solver) from 86.6325 to 86.6303, and Bayesian (`0.001, 0.5σ² → 0.0001, σ²`) from
+48.9628 to 48.9569. The seasonal baseline (115.8183) and the ranking of all five models did not change.
 
 ### Validation selection, tie rule and frozen default
 
@@ -138,10 +152,11 @@ smaller penalty (Bayesian: smaller α, then smaller σ²; `artifacts/config.json
 | Poisson count forecast | 5 | `alpha=1e-05` | 83.9609 | 4 | 86.6303 |
 | Bayesian linear regression | 5 | `alpha=0.0001, sigma2=2349.1329` | 50.2302 | 2 | 48.9569 |
 
-*Table 2.5 — Selected configuration and validation MAE per family (2012-05-01 – 2012-07-31), with the later test MAE
-(2012-08-01 – 2012-12-31) for reference. Everything was frozen in `artifacts/config.json` before any test hour was
-scored. Sources: `artifacts/validation_results.csv`, `artifacts/config.json`, `artifacts/metrics.csv`; shown in
-**Compare models → 1 · Model selection on validation, then the full test period**.*
+*Table 2.5 — Selected configuration and validation MAE per family (2012-05-01 – 2012-07-31), with the revised test MAE
+(2012-08-01 – 2012-12-31, exploratory) for reference. The revised settings were frozen in `artifacts/config.json`
+before the second test run (see Table 2.5b for the separate original run). Sources: `artifacts/validation_results.csv`,
+`artifacts/config.json`, `artifacts/metrics.csv`; shown in **Compare models → 1 · Model selection on validation, then
+the full test period**.*
 
 **Ridge (α = 0.01) is the default** because it has the lowest validation MAE, 50.2284, ahead of Bayesian by 0.0018
 and Lasso by 0.0029. These margins are far too small to matter for point accuracy: on validation the three linear

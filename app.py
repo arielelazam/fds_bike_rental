@@ -796,6 +796,7 @@ def csv_bytes(df: pd.DataFrame) -> bytes:
     return out.to_csv(index=False).encode("utf-8")
 
 
+NUM4 = st.column_config.NumberColumn(format="%.4f")
 NUM2 = st.column_config.NumberColumn(format="%.2f")
 NUM3 = st.column_config.NumberColumn(format="%.3f")
 NUM0 = st.column_config.NumberColumn(format="%d")
@@ -810,9 +811,13 @@ def _section_scores(art: Artifacts, default_model: str | None) -> None:
         st.dataframe(
             validation_selection_summary(art.tables["validation_results"], default_model),
             hide_index=True, use_container_width=True, key="validation_summary",
-            column_config={"Validation MAE": NUM2, "Validation hours": NUM0, "Rank": NUM0},
+            column_config={"Validation MAE": NUM4, "Validation hours": NUM0, "Rank": NUM0},
         )
-        st.caption("Rank = validation MAE, ties broken by model order. ★ = saved default (lowest validation MAE).")
+        st.caption(
+            "Rank uses unrounded validation MAE (shown to 4 decimals; ties broken by model order). "
+            "Small differences in the third decimal place between the top linear models are negligible in practice. "
+            "★ = saved default (lowest validation MAE)."
+        )
 
     st.markdown(f"**Full test period scores** · {period_label(art.config, 'test')}")
     if require(art, ("metrics",)):
@@ -849,8 +854,8 @@ def _section_scores(art: Artifacts, default_model: str | None) -> None:
                     "Validation hours": grid["n_hours"].to_numpy(dtype=float),
                     "Selected": grid["selected"].astype(bool).map({True: "✓", False: ""}).to_numpy(),
                 }),
-                hide_index=True, key="validation_grid",
-                column_config={"Validation MAE": NUM2, "Validation hours": NUM0},
+                hide_index=True, use_container_width=True, key="validation_grid",
+                column_config={"Validation MAE": NUM4, "Validation hours": NUM0},
             )
 
 
