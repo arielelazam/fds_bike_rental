@@ -294,6 +294,25 @@ model), `checks/test_compare_models.py` (download equals the displayed rows) and
 
 ---
 
+## 7.6 Screen recording, fourth take (2026-12-28)
+
+- **Why:** the lecturer's assessment (97/100) asked for three improvements, made in #133 (Doron). Improvement 03 changed
+  Compare models: both validation tables show the MAE to 4 decimals, with a caption saying the ranking uses unrounded
+  scores. The third take showed the old 2-decimal table. #134 (Or) also changed the recording's caption at that screen
+  to list the validation MAE in ranking order (Ridge 50.2284, Bayesian 50.2302, Lasso 50.2313), to 4 decimals.
+- **What:** `scripts/record_demo.py` in Or's working copy of the branch `or/7.6-caption-ranking-order` at `4e4e0c0`
+  (`main` at `9bb1856` plus the caption change), clean status, on Or's computer (Windows 11 Pro 10.0.26300, Python
+  3.13.17, Chrome 159.0.8154.113, ffmpeg 9.1). Result: `reports/demo_recording.mp4`, 186.77 s, 10,122,872 bytes,
+  1920×1080, 30 frames per second (5,603 frames in the file; the script captured 3,844 images from Chrome).
+- **Checked while recording:** 82 checks passed. No browser console error. `artifacts/` unchanged.
+- **Checked on the video:** the assistant looked at one frame every 3 seconds (62 frames): values and captions readable,
+  no error, no personal details, no value under the cursor. The opening card shows `4e4e0c0`. Compare models shows
+  50.2284 / 50.2302 / 50.2313 with ranks 1 / 2 / 3 and the unrounded-ranking caption. "nominal 80%" is visible with the
+  Bayesian model.
+- **Watched in full:** not yet. The team watches it before #134 is merged.
+
+---
+
 ## Number of BLAS threads, and Or's run (2026-11-30 and 2026-12-01)
 
 - **Or's machine (2026-11-30, reported in Or's reviews of #99 and #100):** AMD Ryzen 7 7700X, Windows 11 10.0.26300, Python

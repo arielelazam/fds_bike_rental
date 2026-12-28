@@ -1,5 +1,11 @@
 # What is left, and who does it
 
+State of 2026-12-28: the project was submitted (#47 closed on 2026-12-16) and graded 97/100. The lecturer's
+assessment asks for three improvements, and a corrected resubmission is allowed (reported by Doron). #133 (Doron)
+made the three improvements and is merged. #134 (Or) puts the recording's validation-MAE caption in ranking order and
+adds the recording made after #133. Left: watch the new recording, merge #134, move the tag `v1.0` to that merge, and
+resubmit (Ariel's table below).
+
 State of 2026-12-04: the work is finished again. After an external review of `v1.0` (see `checks_record.md`), #125
 (Doron), its follow-up (#126), the regenerated `artifacts/` (#127), Or's two fixes (#129, #130) and the recording made
 after them are on `main`, and the tag `v1.0` was moved to the merge of this file's last change (it had marked `f64f82c`,
@@ -31,7 +37,17 @@ the fixes (#99, #100, #102) and the numbers measured after them.
 
 | # | Task | Done |
 | --- | --- | --- |
-| 1 | Submit the repository and the tag `v1.0` to the lecturer, and close #47 | by 2026-12-17 |
+| 1 | Submit the repository and the tag `v1.0` to the lecturer, and close #47 | done (#47 closed 2026-12-16) |
+| 2 | Review #134 (it changes his `scripts/record_demo.py`), and merge it once Ariel, Or and Doron have watched the new recording | |
+| 3 | Move the tag `v1.0` to the merge of #134, and resubmit to the lecturer | |
+
+## Done on 2026-12-28
+
+The lecturer's three requested improvements (#133, Doron, reviewed and merged by Or): the original and revised test
+runs reported separately, with the revised one labelled exploratory (Table 2.5b and all four families' test MAE); the
+Pearson statistic described as rising with both mean errors and excess variation (Table 4.2); and the validation MAE
+to 4 decimals on Compare models. Then #134 (Or): the recording caption in ranking order, and the recording made a
+fourth time.
 
 ## Done on 2026-12-04
 
