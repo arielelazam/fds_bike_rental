@@ -142,8 +142,8 @@ width:
    (Var = μ + μ²/κ, with κ estimated on training data only).
 
 Testing step 1 on validation only (penalty kept at α = 10⁻⁵, fitted on training, scored on the same 2,208 validation
-hours; frozen models unchanged; `python scripts/revision_diagnostics.py`) isolates how much of the original Pearson
-statistic came from the mean:
+hours; frozen models unchanged; `python scripts/revision_diagnostics.py`) shows that a better mean alone lowers the
+Pearson statistic from 37.66 to 14.73; the remaining value still mixes both causes:
 
 | Validation comparison (2,208 h, α = 10⁻⁵) | Mean absolute error | Pearson statistic | 95% coverage |
 | --- | ---: | ---: | ---: |

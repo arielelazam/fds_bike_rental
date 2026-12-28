@@ -94,7 +94,23 @@ def run_diagnostics() -> dict:
             "width_95": float(metrics.mean_width(fc.lower95, fc.upper95)),
         })
 
-    return {"bayesian": bayesian_rows, "poisson_w18": w18_summary, "poisson_log": poisson_rows}
+    point_mae_rows = []
+    for name, cls, orig_p, rev_p in (
+        ("ridge", models.RidgeModel, {"alpha": 0.1}, {"alpha": 0.01}),
+        ("lasso", models.LassoModel, {"alpha": 0.01}, {"alpha": 0.001}),
+        ("poisson", models.PoissonModel, {"alpha": 1e-4}, {"alpha": 1e-5}),
+        ("bayesian", models.BayesianLinearRegression, {"alpha": 0.001, "sigma2": 0.5 * sigma2_base},
+         {"alpha": 0.0001, "sigma2": sigma2_base}),
+    ):
+        fc_o = cls(**orig_p).fit(X_tr, y[is_tr]).predict(X_te)
+        fc_r = cls(**rev_p).fit(X_tr, y[is_tr]).predict(X_te)
+        point_mae_rows.append({
+            "model": name,
+            "orig_test_mae": float(metrics.mae(y[is_te], fc_o.point)),
+            "rev_test_mae": float(metrics.mae(y[is_te], fc_r.point)),
+        })
+
+    return {"bayesian": bayesian_rows, "point_mae": point_mae_rows, "poisson_w18": w18_summary, "poisson_log": poisson_rows}
 
 
 def main() -> None:
@@ -104,6 +120,9 @@ def main() -> None:
         print(f"{r['rule']:28s} | 95%: {r['covered_95']}/{r['n']} ({r['coverage_95']*100:.2f}%), "
               f"width {r['width_95']:.2f} | 80%: {r['covered_80']}/{r['n']} ({r['coverage_80']*100:.2f}%), "
               f"width {r['width_80']:.2f}")
+    print("\n=== Original vs. revised test MAE across all four regularised models (n=3,632) ===")
+    for r in res["point_mae"]:
+        print(f"{r['model']:10s} | orig {r['orig_test_mae']:.4f} | rev {r['rev_test_mae']:.4f}")
     w = res["poisson_w18"]
     print(f"\n=== Poisson validation working-day 18:00 (n={w['n']}) ===")
     print(f"predicted mean: {w['pred_mean']:.2f} | actual mean: {w['actual_mean']:.2f}")

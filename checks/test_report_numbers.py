@@ -808,3 +808,9 @@ def test_revision_diagnostics_tables_match_report():
     assert_in("3", f"across the {w['n']} validation hours, Poisson predicts an average of {w['pred_mean']:,.2f} rentals "
               f"against an actual mean of {w['actual_mean']:.2f}")
     assert_in("4", f"working-day 18:00 validation mean forecast {w['pred_mean']:,.2f} vs actual {w['actual_mean']:.2f}")
+    pm = {r["model"]: r for r in res["point_mae"]}
+    assert_in("2b",
+              f"Ridge (α = 0.1 → 0.01) moved from {pm['ridge']['orig_test_mae']:.4f} to {pm['ridge']['rev_test_mae']:.4f}",
+              f"Lasso (0.01 → 0.001) from {pm['lasso']['orig_test_mae']:.4f} to {pm['lasso']['rev_test_mae']:.4f}",
+              f"Poisson (10⁻⁴ → 10⁻⁵, exact Newton solver) from {pm['poisson']['orig_test_mae']:.4f} to {pm['poisson']['rev_test_mae']:.4f}",
+              f"Bayesian (0.001, 0.5σ² → 0.0001, σ²) from {pm['bayesian']['orig_test_mae']:.4f} to {pm['bayesian']['rev_test_mae']:.4f}")

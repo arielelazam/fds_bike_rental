@@ -133,6 +133,11 @@ confirm the revised settings. We therefore report the two runs separately below 
 2012-12-31; `python scripts/revision_diagnostics.py`). The revised 95% intervals covered 330 more counts, but were
 also 55.80 rentals wider on average (at 80%: 2,235 → 2,626 covered, 61.54% → 72.30%, width 88.09 → 124.58).*
 
+Extending the four penalty grids in `commit d968a4d` barely moved point test MAE (`python scripts/revision_diagnostics.py`):
+Ridge (`α = 0.1 → 0.01`) moved from 48.9561 to 48.9555, Lasso (`0.01 → 0.001`) from 49.0157 to 48.9612, Poisson
+(`10⁻⁴ → 10⁻⁵`, exact Newton solver) from 86.6325 to 86.6303, and Bayesian (`0.001, 0.5σ² → 0.0001, σ²`) from
+48.9628 to 48.9569. The seasonal baseline (115.8183) and the ranking of all five models did not change.
+
 ### Validation selection, tie rule and frozen default
 
 Each family keeps its configuration with the lowest validation MAE, and the lowest of the five becomes the
